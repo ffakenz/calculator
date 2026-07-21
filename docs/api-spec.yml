@@ -91,7 +91,12 @@ components:
       required: [kind, operator, left, right]
       properties:
         kind:
-          const: binary
+          type: string
+          enum: [binary]
+          description: |
+            The operation-union discriminant (ADR 2), an enum of the shipped kinds —
+            one today, `binary`. `unary` and `expression` join it as future variants
+            without changing this one.
         operator:
           $ref: '#/components/schemas/Operator'
         left:
