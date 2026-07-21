@@ -1,0 +1,165 @@
+openapi: 3.1.0
+info:
+  title: Calculator API
+  version: 1.0.0
+  summary: Evaluate a single arithmetic calculation.
+  description: |
+    One endpoint evaluates one calculation (ADR 2) over exact rational numbers
+    (ADR 3) and returns a result-or-error union (ADRs 4–5). This document is the
+    single source of truth for the HTTP contract; the frontend's TypeScript client
+    is generated from it, never hand-written (ADR 8).
+servers:
+  - url: /api/v1
+    description: Version 1, mounted under /api/v1.
+paths:
+  /calculations:
+    post:
+      operationId: calculate
+      summary: Evaluate a single calculation.
+      description: |
+        The request body is the operation union of ADR 2. The response body is the
+        result-or-error union of ADR 5; its shape is fixed while the status varies by
+        which layer failed:
+          - MALFORMED_INPUT — the request never satisfied the contract → 400.
+          - DIVISION_BY_ZERO — a valid request with a domain failure → 200.
+        Decoding is strict: a missing field, an unknown field, an unknown `kind`, or
+        an unknown operator is rejected as MALFORMED_INPUT.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Calculation'
+            examples:
+              divide:
+                summary: 22 ÷ 7
+                value: { kind: binary, operator: divide, left: "22", right: "7" }
+              add-decimals:
+                summary: 0.1 + 0.2
+                value: { kind: binary, operator: add, left: "0.1", right: "0.2" }
+      responses:
+        '200':
+          description: |
+            The request satisfied the contract. The body is the result-or-error
+            union: a success, or a domain failure (DIVISION_BY_ZERO) carried here
+            rather than as a 4xx.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalculationResponse'
+              examples:
+                success:
+                  summary: 0.1 + 0.2 = 3/10 (exact)
+                  value: { ok: true, result: "3/10" }
+                success-nonterminating:
+                  summary: 22 ÷ 7 = 22/7 (no finite decimal)
+                  value: { ok: true, result: "22/7" }
+                division-by-zero:
+                  summary: 1 ÷ 0 — domain failure carried at 200
+                  value:
+                    ok: false
+                    error: { code: DIVISION_BY_ZERO, message: division by zero }
+        '400':
+          description: |
+            The request never satisfied the contract — a strict-decode rejection, an
+            unknown operator, or a non-numeric operand. Always MALFORMED_INPUT.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                malformed:
+                  summary: an operand is not a well-formed number
+                  value:
+                    ok: false
+                    error: { code: MALFORMED_INPUT, message: left is not a decimal number }
+components:
+  schemas:
+    Calculation:
+      description: |
+        The operation union (ADR 2), discriminated by `kind`. v1 ships only the
+        `binary` variant; `unary` and `expression` are the named future variants.
+      oneOf:
+        - $ref: '#/components/schemas/BinaryOperation'
+      discriminator:
+        propertyName: kind
+        mapping:
+          binary: '#/components/schemas/BinaryOperation'
+    BinaryOperation:
+      type: object
+      additionalProperties: false
+      required: [kind, operator, left, right]
+      properties:
+        kind:
+          const: binary
+        operator:
+          $ref: '#/components/schemas/Operator'
+        left:
+          $ref: '#/components/schemas/DecimalString'
+        right:
+          $ref: '#/components/schemas/DecimalString'
+    Operator:
+      type: string
+      description: |
+        The v1 binary operators (ADR 2). Exponentiation is not in v1; unary
+        operations (negate, percentage) await the `unary` variant.
+      enum: [add, subtract, multiply, divide]
+    DecimalString:
+      type: string
+      description: |
+        An operand as a decimal string, never a JSON number (ADR 3): a JSON number
+        is a float64 and would lose exactness before the backend parsed it. The
+        backend is the authority and parses this into a Number.
+      pattern: '^-?\d+(\.\d+)?$'
+      examples: ["0", "42", "-3.5", "0.1"]
+    RationalString:
+      type: string
+      description: |
+        A result as an exact rational in lowest terms (ADR 9): an integer, or
+        numerator/denominator with a positive denominator. Lossless — a
+        non-terminating value like 22/7 has no finite decimal, so the wire carries
+        the fraction and the frontend renders the decimal.
+      pattern: '^-?\d+(/[1-9]\d*)?$'
+      examples: ["5", "-7/2", "22/7", "3/10"]
+    CalculationResponse:
+      description: |
+        The result-or-error union (ADR 5). Shape is stable across statuses; only the
+        status and which member appears vary.
+      oneOf:
+        - $ref: '#/components/schemas/SuccessResponse'
+        - $ref: '#/components/schemas/ErrorResponse'
+    SuccessResponse:
+      type: object
+      additionalProperties: false
+      required: [ok, result]
+      properties:
+        ok:
+          const: true
+        result:
+          $ref: '#/components/schemas/RationalString'
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required: [ok, error]
+      properties:
+        ok:
+          const: false
+        error:
+          $ref: '#/components/schemas/Error'
+    Error:
+      type: object
+      additionalProperties: false
+      description: |
+        A coded failure (ADR 4). The code is the contract; the message is for people.
+      required: [code, message]
+      properties:
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        message:
+          type: string
+    ErrorCode:
+      type: string
+      description: |
+        The basic calculator's two failure codes (ADR 4). MALFORMED_INPUT is a
+        boundary failure → 400; DIVISION_BY_ZERO is a domain failure → 200.
+      enum: [MALFORMED_INPUT, DIVISION_BY_ZERO]
