@@ -25,3 +25,4 @@ why we keep these.
 - [7. Frontend Technology Stack](0007-frontend-technology-stack.md)
 - [8. OpenAPI as the Contract Source; Generated TypeScript Client](0008-openapi-as-the-contract-source.md)
 - [9. Result Representation and Display Precision](0009-result-representation-and-display-precision.md)
+- [10. Hexagonal Backend Architecture](0010-hexagonal-architecture.md)
