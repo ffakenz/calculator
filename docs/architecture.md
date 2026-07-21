@@ -1,52 +1,71 @@
 # Architecture
 
-A React single-page app (ADR 7) talks to a Go microservice (ADR 6) over one
-endpoint, `POST /api/v1/calculations` (ADR 5). The request is the operation union of
-ADR 2; the response is a result-or-error union whose shape is fixed while its HTTP
-status turns on which layer failed. The client is generated from the OpenAPI
-contract, not hand-written (ADR 8), so both sides obey one description.
+A React single-page app (ADR 7) talks to a Go microservice (ADR 6) over one endpoint,
+`POST /api/v1/calculations` (ADR 5). The request is the operation union of ADR 2; the
+response is a result-or-error union whose shape is fixed while its HTTP status turns on
+which layer failed. The client is generated from the OpenAPI contract, not hand-written
+(ADR 8), so both sides obey one description. The backend is **hexagonal** — a pure core
+wrapped by adapters that reach it only through ports (ADR 10).
 
 ```mermaid
 flowchart TB
-  subgraph FE["Frontend — React + TypeScript"]
+  subgraph FE["Frontend — React + TypeScript (ADR 7)"]
     direction TB
-    Input["Input and advisory validation<br/>mirrors the contract"]
-    ClientTS["Generated API client<br/>openapi-typescript + openapi-fetch"]
-    Display["Result display<br/>exact rational → N decimals + …"]
-    Input --> ClientTS
-    ClientTS --> Display
+    UI["Input and advisory validation"]
+    FClient["Generated API client (ADR 8)"]
+    FDisp["Result display — exact rational → N decimals + …"]
+    UI --> FClient --> FDisp
   end
 
-  subgraph BE["Backend — Go, net/http"]
+  subgraph BE["Backend — Go, hexagonal (ADRs 6, 10)"]
     direction TB
-    Decode["Strict decode<br/>DisallowUnknownFields"]
-    Op["Operation union<br/>kind: binary, operator, left, right"]
-    Eval["Fold evaluator<br/>over Number (big.Rat)"]
-    Outcome["Typed result-or-error"]
-    Decode -->|"unknown field, operator, or non-numeric operand"| Malformed["MALFORMED_INPUT → 400"]
-    Decode --> Op --> Eval --> Outcome
-    Malformed --> Outcome
+    Handling["Handling — driving adapter<br/>net/http: routing, request/response, status"]
+    Mapping["Mapping — wire DTO ↔ domain<br/>strict decode, encode, status map (ADRs 3–5, 9)"]
+    Service["Service — inbound port<br/>evaluate a calculation; pure orchestration (ADR 2)"]
+    Domain["Domain core<br/>operation union · Number (big.Rat) · fold evaluator (ADRs 2–4)"]
+    Repo["Repository — outbound port (reserved)<br/>stateless in v1; future history/accumulator (ADRs 2, 10)"]
+    Handling --> Mapping --> Service --> Domain
+    Service -.-> Repo
   end
 
-  ClientTS ==>|"POST /api/v1/calculations<br/>operands as decimal strings"| Decode
-  Outcome ==>|"200 result or DIVISION_BY_ZERO<br/>400 MALFORMED_INPUT<br/>result: exact rational string"| Display
+  FClient ==>|"POST /api/v1/calculations · operands as decimal strings"| Handling
+  Handling ==>|"200 result or DIVISION_BY_ZERO · 400 MALFORMED_INPUT · result: exact rational"| FClient
+  FClient --> FDisp
 ```
 
-The backend is a pipeline with a strict boundary and a pure core:
+## The backend in layers
 
-- **Strict decode** (ADR 5) — `encoding/json` with `DisallowUnknownFields`. A missing
-  field, an unknown extra field, an unknown `kind`, an unknown operator, or a
-  non-numeric operand never becomes a value: it is `MALFORMED_INPUT` → `400`.
-- **Operation union** (ADR 2) — the decoded, well-formed `binary` operation. v1 ships
-  only `binary`; the `kind` discriminant is the seam for `unary` and `expression`.
-- **Fold evaluator** (ADR 2) over the **`Number`** type (ADR 3; `big.Rat` behind the
-  boundary). A total function — the binary variant is the depth-1 case of the
-  expression tree it will one day fold.
-- **Typed result-or-error** (ADR 4) — an exact rational, or a coded failure.
-  `DIVISION_BY_ZERO` is a domain outcome carried in the union at `200`; only the
-  boundary failure is a `4xx`.
+Outside-in; a request descends and the result-or-error ascends back. Each layer is
+composable and independently testable (ADR 10); the detail and invariants live in
+[backend/docs/architecture.md](../backend/docs/architecture.md).
+
+| Layer | Role | Holds |
+| --- | --- | --- |
+| **Handling** | Driving adapter — the `net/http` boundary | Routing, request/response, status write (ADR 5) |
+| **Mapping** | Wire ↔ domain translation | Strict decode into `Number`, encode of the union, status mapping — parse, don't validate (ADRs 3–5, 9) |
+| **Service** | Application core, inbound port | The use case "evaluate a calculation"; pure orchestration (ADR 2) |
+| **Domain** | Pure kernel | Operation union, `Number`, the fold (default) evaluator, typed errors (ADRs 2–4) |
+| **Repository** | Outbound port, **reserved** | No adapter in v1 (stateless); the seam for a future accumulator/history shell (ADRs 2, 10) |
+
+## The frontend in brief
+
+An input/editor, advisory validation that mirrors the contract, the generated API
+client, and the result display that owns display precision — detail in
+[frontend/docs/architecture.md](../frontend/docs/architecture.md).
+
+## Key decisions
+
+| Decision | ADR | Detailed in |
+| --- | --- | --- |
+| Single operation union, folded | [2](adr/0002-single-operation-as-the-calculation-unit.md) | backend architecture |
+| Exact-rational `Number` | [3](adr/0003-numbers-as-exact-rationals.md) | backend architecture |
+| Typed failures, two codes | [4](adr/0004-typed-failures-with-stable-error-codes.md) | backend architecture |
+| Strict boundary, layer-keyed status | [5](adr/0005-calculation-over-http.md) | api-spec.yml, backend architecture |
+| OpenAPI is the contract source | [8](adr/0008-openapi-as-the-contract-source.md) | api-spec.yml |
+| Exact result on the wire; display precision | [9](adr/0009-result-representation-and-display-precision.md) | frontend architecture |
+| Hexagonal layering | [10](adr/0010-hexagonal-architecture.md) | backend architecture |
 
 The result crosses as an exact rational (ADR 9); how many decimals to render is the
-frontend's decision, and the endpoint never rounds. The same union would ride a later
-WebSocket or `QUERY` transport unchanged (ADR 5) — the status is HTTP's, the union is
-the contract's.
+frontend's decision, and the endpoint never rounds. The response union is
+transport-agnostic — the same value a later WebSocket or `QUERY` mode would carry
+(ADR 5) — so the status is HTTP's, the union is the contract's.
