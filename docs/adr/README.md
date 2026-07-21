@@ -20,3 +20,4 @@ why we keep these.
 - [2. Single Operation as the Calculation Unit](0002-single-operation-as-the-calculation-unit.md)
 - [3. Numbers as Exact Rationals](0003-numbers-as-exact-rationals.md)
 - [4. Typed Failures with Stable Error Codes](0004-typed-failures-with-stable-error-codes.md)
+- [5. Calculation over HTTP](0005-calculation-over-http.md)
