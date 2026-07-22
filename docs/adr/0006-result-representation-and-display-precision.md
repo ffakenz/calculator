@@ -1,4 +1,4 @@
-# 9. Result Representation and Display Precision
+# 6. Result Representation and Display Precision
 
 ## Status
 
