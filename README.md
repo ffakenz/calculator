@@ -36,6 +36,18 @@ PORT=9000 make backend-run       # or pick a port
 
 Directly, from `backend/`: `go run ./cmd/calculator`.
 
+### In a container
+
+```bash
+make backend-image               # builds calculator-backend:latest
+make backend-image-run           # builds and serves on :8080
+PORT=9000 make backend-image-run # or pick a host port
+```
+
+A static binary on `scratch` — ~9 MB, no shell, no libc, running as uid 65534.
+`GOEXPERIMENT=jsonv2` is set inside the build stage, so the image needs nothing
+from your environment.
+
 ## Running the frontend
 
 Not yet scaffolded. When it lands: `cd frontend && npm install && npm run dev`, with
@@ -146,6 +158,7 @@ design narrative is [`docs/architecture.md`](docs/architecture.md).
 
 ```
 backend/          Go service — hexagonal; what ships is standard library only
+  Dockerfile        multi-stage build → static binary on scratch
   cmd/calculator    composition root
   internal/
     handling        net/http boundary: routing, status, response writing

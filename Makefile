@@ -5,7 +5,11 @@ BACKEND := backend
 # Direct `go build`/`go test` outside these targets needs it too.
 export GOEXPERIMENT := jsonv2
 
-.PHONY: ci backend-build backend-fmt backend-vet backend-test backend-cover backend-run
+IMAGE := calculator-backend
+PORT ?= 8080
+
+.PHONY: ci backend-build backend-fmt backend-vet backend-test backend-cover backend-run \
+        backend-image backend-image-run
 
 ci: backend-build backend-fmt backend-vet backend-test
 
@@ -28,3 +32,9 @@ backend-cover:
 
 backend-run:
 	cd $(BACKEND) && go run ./cmd/calculator
+
+backend-image:
+	cd $(BACKEND) && docker build -t $(IMAGE):latest .
+
+backend-image-run: backend-image
+	docker run --rm -p $(PORT):8080 $(IMAGE):latest

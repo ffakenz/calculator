@@ -16,9 +16,9 @@ order: **correctness, clarity, and maintainability — over extra features.**
 
 The **backend is built**: a Go module under `backend/` serving
 `POST /api/v1/calculations` through the four hexagonal layers, gated by a root
-`Makefile` (`make ci`). The **frontend is not** — `frontend/` still holds only
-`docs/`, and there is no `package.json` or `Dockerfile`. The architecture is
-decided: 8 ADRs (`docs/adr/`), `docs/architecture.md`, the contract
+`Makefile` (`make ci`) and packaged by `backend/Dockerfile`. The **frontend is
+not** — `frontend/` still holds only `docs/`, and there is no `package.json`. The
+architecture is decided: 9 ADRs (`docs/adr/`), `docs/architecture.md`, the contract
 `docs/api-spec.yml` (OpenAPI 3.1), and the prompt history (`docs/prompts/`).
 
 ## Architecture decisions
@@ -240,7 +240,10 @@ since the approved set is an ADR-level decision.
 - Frontend (from `frontend/`, once scaffolded): `npm install`, `npm run dev`,
   `npm run build`, `npm test` (Vitest), `npm run lint`; regenerate the API client
   from `docs/api-spec.yml` with `openapi-typescript` — never hand-edit it.
-- No `Dockerfile` yet; the deployment topology is an open ADR.
+- Container: `make backend-image` builds `calculator-backend:latest`;
+  `make backend-image-run` builds and serves it (`PORT=9000 make backend-image-run`
+  to remap). The image is a static binary on `scratch`, running as uid 65534.
+- The full-stack topology (frontend image, compose) is still open.
 
 ## Tooling
 

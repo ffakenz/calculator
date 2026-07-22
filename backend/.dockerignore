@@ -1,0 +1,7 @@
+docs/
+coverage.out
+calculator
+**/testdata/
+**/*_test.go
+Dockerfile
+.dockerignore

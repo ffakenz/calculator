@@ -15,6 +15,7 @@ result-or-error union (ADR 5). The arithmetic is a pure core; HTTP is a thin edg
 | Tests | `testing` + `testing/quick` (properties) + fuzzing; coverage via `make backend-cover`, with `go vet ./...` |
 | Contract tests | `kin-openapi` — schema validation, test-only (ADR 9) |
 | Dependencies | standard library only in everything that ships |
+| Packaging | multi-stage `Dockerfile` → static binary on `scratch` |
 
 **Standard-library-first.** No web framework, no router package, no third-party JSON
 or assertion library: the standard library covers this service, and ADR 3's one
