@@ -8,7 +8,6 @@ export type Pad = Readonly<{
   face: string
   label: string
   tone: Tone
-  wide?: true
 }>
 
 export const OPERATOR_FACES: Readonly<Record<Operator, string>> = {
