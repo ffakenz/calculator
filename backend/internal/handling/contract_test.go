@@ -126,6 +126,7 @@ func TestSpecExamplesReplayThroughTheHandler(t *testing.T) {
 	}{
 		{request: "divide", status: http.StatusOK, response: "success-nonterminating"},
 		{request: "add-decimals", status: http.StatusOK, response: "success"},
+		{request: "chain-a-result", status: http.StatusOK, response: "success-chained"},
 	}
 	for _, example := range replay {
 		body, found := requests[example.request]
@@ -243,13 +244,34 @@ func TestDuplicateMembersAreRefused(t *testing.T) {
 // Schema validation proves a response conforms; it cannot prove the boundary
 // accepts exactly what the spec admits. That is this property's job.
 func TestOperandsAreAcceptedExactlyOnTheSpecPattern(t *testing.T) {
-	grammar := regexp.MustCompile(patternOf(t, "DecimalString"))
-	check(t, func(left, right maybeDecimal) bool {
+	grammar := regexp.MustCompile(patternOf(t, "OperandString"))
+	check(t, func(left, right maybeOperand) bool {
 		_, recorder := exchangeOf(t, encode(t, binaryRequest("add", string(left), string(right))))
 		if grammar.MatchString(string(left)) && grammar.MatchString(string(right)) {
 			return recorder.Code == http.StatusOK
 		}
 		return recorder.Code == http.StatusBadRequest && errorCode(t, recorder) == "MALFORMED_INPUT"
+	})
+}
+
+// A calculator chains: the client takes a result and sends it straight back as the
+// next operand. ADR 10 is the claim that it always can, held here against both of
+// the document's grammars and against the boundary itself.
+func TestEveryResultIsAValidOperand(t *testing.T) {
+	results := regexp.MustCompile(patternOf(t, "RationalString"))
+	operands := regexp.MustCompile(patternOf(t, "OperandString"))
+
+	check(t, func(left, right validOperand) bool {
+		_, divided := exchangeOf(t, encode(t, binaryRequest("divide", string(left), string(right))))
+		result, isResult := resultOf(t, divided)
+		if !isResult {
+			return divided.Code == http.StatusOK && errorCode(t, divided) == "DIVISION_BY_ZERO"
+		}
+		if !results.MatchString(result) || !operands.MatchString(result) {
+			return false
+		}
+		request, chained := exchangeOf(t, encode(t, binaryRequest("multiply", result, string(right))))
+		return chained.Code == http.StatusOK && conforms(t, request, chained) == nil
 	})
 }
 
@@ -713,6 +735,12 @@ func encode(t *testing.T, value any) string {
 	return string(encoded)
 }
 
+func resultOf(t *testing.T, recorder *httptest.ResponseRecorder) (string, bool) {
+	t.Helper()
+	result, isString := decode(t, recorder)["result"].(string)
+	return result, isString
+}
+
 func errorCode(t *testing.T, recorder *httptest.ResponseRecorder) string {
 	t.Helper()
 	failure, isObject := decode(t, recorder)["error"].(map[string]any)
@@ -759,18 +787,24 @@ func check(t *testing.T, property any) {
 	}
 }
 
-type maybeDecimal string
+type validOperand string
 
-func (maybeDecimal) Generate(r *rand.Rand, _ int) reflect.Value {
+func (validOperand) Generate(r *rand.Rand, _ int) reflect.Value {
+	return reflect.ValueOf(validOperand(generateOperand(r)))
+}
+
+type maybeOperand string
+
+func (maybeOperand) Generate(r *rand.Rand, _ int) reflect.Value {
 	if r.Intn(2) == 0 {
-		return reflect.ValueOf(maybeDecimal(generateDecimal(r)))
+		return reflect.ValueOf(maybeOperand(generateOperand(r)))
 	}
 	alphabet := []rune("0123456789.-+eE/xX ٣一\t")
 	garbage := make([]rune, r.Intn(12))
 	for i := range garbage {
 		garbage[i] = alphabet[r.Intn(len(alphabet))]
 	}
-	return reflect.ValueOf(maybeDecimal(garbage))
+	return reflect.ValueOf(maybeOperand(garbage))
 }
 
 // requestBody generates a documented request, then perturbs it in one of the
@@ -783,8 +817,8 @@ func (requestBody) Generate(r *rand.Rand, _ int) reflect.Value {
 	body := map[string]any{
 		"kind":     "binary",
 		"operator": operators[r.Intn(len(operators))],
-		"left":     generateDecimal(r),
-		"right":    generateDecimal(r),
+		"left":     generateOperand(r),
+		"right":    generateOperand(r),
 	}
 	switch r.Intn(9) {
 	case 0: // left as generated — a request the document admits
@@ -802,11 +836,11 @@ func (requestBody) Generate(r *rand.Rand, _ int) reflect.Value {
 	case 5:
 		body["left"] = randomWord(r)
 	case 6:
-		body["right"] = r.Intn(1000) // a JSON number, which is not a decimal string
+		body["right"] = r.Intn(1000) // a JSON number, which is not an operand string
 	case 7:
 		body["left"] = nil
 	case 8:
-		body["right"] = generateDecimal(r) + "e5"
+		body["right"] = generateOperand(r) + "e5"
 	}
 	return reflect.ValueOf(requestBody(body))
 }
@@ -829,21 +863,26 @@ func (unknownName) Generate(r *rand.Rand, _ int) reflect.Value {
 	return reflect.ValueOf(unknownName(name))
 }
 
-func generateDecimal(r *rand.Rand) string {
-	var decimal strings.Builder
+func generateOperand(r *rand.Rand) string {
+	var operand strings.Builder
 	if r.Intn(2) == 0 {
-		decimal.WriteByte('-')
+		operand.WriteByte('-')
 	}
-	writeDigits(&decimal, r, 1+r.Intn(3))
-	if r.Intn(2) == 0 {
-		decimal.WriteByte('.')
-		writeDigits(&decimal, r, 1+r.Intn(3))
+	writeDigits(&operand, r, 1+r.Intn(3))
+	switch r.Intn(3) {
+	case 0:
+		operand.WriteByte('.')
+		writeDigits(&operand, r, 1+r.Intn(3))
+	case 1:
+		operand.WriteByte('/')
+		operand.WriteByte(byte('1' + r.Intn(9)))
+		writeDigits(&operand, r, r.Intn(2))
 	}
-	return decimal.String()
+	return operand.String()
 }
 
-func writeDigits(decimal *strings.Builder, r *rand.Rand, count int) {
+func writeDigits(operand *strings.Builder, r *rand.Rand, count int) {
 	for i := 0; i < count; i++ {
-		decimal.WriteByte(byte('0' + r.Intn(10)))
+		operand.WriteByte(byte('0' + r.Intn(10)))
 	}
 }

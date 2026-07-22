@@ -41,13 +41,13 @@ func Decode(mediaType string, body io.Reader) (domain.Calculation, domain.Failur
 	if !isOperator {
 		return nil, malformed("operator is not one of the supported operations"), false
 	}
-	left, isDecimal := domain.ParseDecimal(request.Left)
-	if !isDecimal {
-		return nil, malformed("left is not a decimal number"), false
+	left, isOperand := domain.ParseOperand(request.Left)
+	if !isOperand {
+		return nil, malformed("left is not a number"), false
 	}
-	right, isDecimal := domain.ParseDecimal(request.Right)
-	if !isDecimal {
-		return nil, malformed("right is not a decimal number"), false
+	right, isOperand := domain.ParseOperand(request.Right)
+	if !isOperand {
+		return nil, malformed("right is not a number"), false
 	}
 	return domain.NewBinary(operator, left, right), domain.Failure{}, true
 }

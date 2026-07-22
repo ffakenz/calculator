@@ -114,11 +114,11 @@ func trimmed(recorder *httptest.ResponseRecorder) string {
 	return strings.TrimSpace(recorder.Body.String())
 }
 
-func mustParse(t *testing.T, decimal string) domain.Number {
+func mustParse(t *testing.T, operand string) domain.Number {
 	t.Helper()
-	number, ok := domain.ParseDecimal(decimal)
+	number, ok := domain.ParseOperand(operand)
 	if !ok {
-		t.Fatalf("not a decimal: %q", decimal)
+		t.Fatalf("not an operand: %q", operand)
 	}
 	return number
 }

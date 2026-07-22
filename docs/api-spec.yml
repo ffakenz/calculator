@@ -54,6 +54,9 @@ paths:
               add-decimals:
                 summary: 0.1 + 0.2
                 value: { kind: binary, operator: add, left: "0.1", right: "0.2" }
+              chain-a-result:
+                summary: the answer to 22 ÷ 7, sent straight back as an operand
+                value: { kind: binary, operator: multiply, left: "22/7", right: "7" }
       responses:
         '200':
           description: |
@@ -71,6 +74,9 @@ paths:
                 success-nonterminating:
                   summary: 22 ÷ 7 = 22/7 (no finite decimal)
                   value: { ok: true, result: "22/7" }
+                success-chained:
+                  summary: 22/7 × 7 = 22 — the chain is exact end to end (ADR 10)
+                  value: { ok: true, result: "22" }
                 division-by-zero:
                   summary: 1 ÷ 0 — domain failure carried at 200
                   value:
@@ -166,30 +172,37 @@ components:
         operator:
           $ref: '#/components/schemas/Operator'
         left:
-          $ref: '#/components/schemas/DecimalString'
+          $ref: '#/components/schemas/OperandString'
         right:
-          $ref: '#/components/schemas/DecimalString'
+          $ref: '#/components/schemas/OperandString'
     Operator:
       type: string
       description: |
         The v1 binary operators (ADR 2). Exponentiation is not in v1; unary
         operations (negate, percentage) await the `unary` variant.
       enum: [add, subtract, multiply, divide]
-    DecimalString:
+    OperandString:
       type: string
       description: |
-        An operand as a decimal string, never a JSON number (ADR 3): a JSON number
-        is a float64 and would lose exactness before the backend parsed it. The
-        backend is the authority and parses this into a Number.
-      pattern: '^-?\d+(\.\d+)?$'
-      examples: ["0", "42", "-3.5", "0.1"]
+        An operand as a string, never a JSON number (ADR 3): a JSON number is a
+        float64 and would lose exactness before the backend parsed it. Two spellings
+        are admitted — a decimal, as a human types it, and an exact rational, as this
+        endpoint answers (ADR 10). The second is what makes a calculation chainable:
+        `RationalString` below is a strict subset of this grammar, so every result can
+        be sent straight back as the next operand. A zero denominator cannot be
+        spelled, so `1/0` is MALFORMED_INPUT at the boundary rather than a domain
+        failure. The backend is the authority and parses this into a Number.
+      pattern: '^-?\d+(\.\d+|/[1-9]\d*)?$'
+      examples: ["0", "42", "-3.5", "0.1", "22/7", "-7/2"]
     RationalString:
       type: string
       description: |
         A result as an exact rational in lowest terms (ADR 6): an integer, or
         numerator/denominator with a positive denominator. Lossless — a
         non-terminating value like 22/7 has no finite decimal, so the wire carries
-        the fraction and the frontend renders the decimal.
+        the fraction and the frontend renders the decimal. Every string this grammar
+        admits `OperandString` admits too (ADR 10), so a result is always spellable
+        as the next operand.
       pattern: '^-?\d+(/[1-9]\d*)?$'
       examples: ["5", "-7/2", "22/7", "3/10"]
     CalculationResponse:

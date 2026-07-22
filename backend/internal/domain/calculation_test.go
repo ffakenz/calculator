@@ -22,18 +22,18 @@ var (
 type anyNumber struct{ n domain.Number }
 
 func (anyNumber) Generate(r *rand.Rand, _ int) reflect.Value {
-	return reflect.ValueOf(anyNumber{n: number(generateDecimal(r))})
+	return reflect.ValueOf(anyNumber{n: number(generateOperand(r))})
 }
 
 type anyCalculation struct{ c domain.Calculation }
 
 func (anyCalculation) Generate(r *rand.Rand, _ int) reflect.Value {
 	operators := []domain.Operator{add, subtract, multiply, divide}
-	right := generateDecimal(r)
+	right := generateOperand(r)
 	if r.Intn(4) == 0 {
 		right = "0"
 	}
-	calculation := domain.NewBinary(operators[r.Intn(len(operators))], number(generateDecimal(r)), number(right))
+	calculation := domain.NewBinary(operators[r.Intn(len(operators))], number(generateOperand(r)), number(right))
 	return reflect.ValueOf(anyCalculation{c: calculation})
 }
 
@@ -94,6 +94,20 @@ func TestDivisionByZeroIsATypedDomainFailure(t *testing.T) {
 		return !isResult && failure.Code == domain.DivisionByZero
 	}
 	check(t, fails)
+}
+
+// A calculator chains: the result of one calculation is the left operand of the
+// next. ADR 10 is that claim, and this is it as a property.
+func TestEveryResultIsAValidOperand(t *testing.T) {
+	chainable := func(c anyCalculation) bool {
+		result, _, isResult := domain.Evaluate(c.c)
+		if !isResult {
+			return true
+		}
+		_, ok := domain.ParseOperand(result.String())
+		return ok
+	}
+	check(t, chainable)
 }
 
 func TestEvaluationIsTotalAndReferentiallyTransparent(t *testing.T) {
@@ -158,10 +172,10 @@ func operator(name string) domain.Operator {
 	return o
 }
 
-func number(decimal string) domain.Number {
-	n, ok := domain.ParseDecimal(decimal)
+func number(operand string) domain.Number {
+	n, ok := domain.ParseOperand(operand)
 	if !ok {
-		panic("not a decimal: " + decimal)
+		panic("not an operand: " + operand)
 	}
 	return n
 }

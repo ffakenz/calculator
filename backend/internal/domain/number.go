@@ -5,31 +5,56 @@ import (
 	"regexp"
 )
 
-var decimalGrammar = regexp.MustCompile(`^-?\d+(\.\d+)?$`)
+// The operand grammar spells a number two ways (ADR 10): as the decimal a person
+// types, and as the exact rational this service answers with, so that a result can
+// be sent straight back as the next operand. A denominator cannot be spelled zero,
+// which keeps "1/0" a value that was never a number rather than a division that
+// has no answer.
+var operandGrammar = regexp.MustCompile(`^(-?\d+)(?:\.\d+|/([1-9]\d*))?$`)
 
 // Number is an exact rational. Its zero value is zero, and every other value
-// comes from ParseDecimal, so a Number's existence proves it is a number.
+// comes from ParseOperand, so a Number's existence proves it is a number.
 type Number struct {
 	r big.Rat
 }
 
-// ParseDecimal is the only way raw input becomes a Number. The grammar gate
-// comes first, and the order is load-bearing twice over: big.Rat also reads
-// fractions, exponents and hex, none of which the contract admits as an
-// operand — and it reads them eagerly, so "1e1000000" is nine bytes that buy a
-// million-digit numerator. Matching first means an operand costs what its own
-// length says it costs. The parse cannot then fail, but it is still asked: a
-// total function does not assume, and the alternative is dereferencing the nil
-// big.Rat that a failure would return.
-func ParseDecimal(s string) (Number, bool) {
-	if !decimalGrammar.MatchString(s) {
+// ParseOperand is the only way raw input becomes a Number, and it reads each
+// spelling the way the grammar means it. The gate runs first either way, because
+// big.Rat also reads exponents and hex, neither of which the contract admits — and
+// it reads them eagerly, so "1e1000000" is nine bytes that buy a million-digit
+// numerator. Matching first means an operand costs what its own length says it
+// costs, which a fraction does too.
+//
+// A fraction is then built from two base-10 integers rather than handed to
+// SetString, which inside a fraction honours base prefixes: it reads "010/2" as
+// octal and answers 4 where the contract says 5 — a wrong answer, not a rejection.
+// Outside a fraction there is no such rule, so a decimal goes to SetString whole.
+// The parse cannot fail after the gate, but it is still asked: a total function
+// does not assume, and the alternative is dereferencing the nil a failure returns.
+func ParseOperand(s string) (Number, bool) {
+	spelling := operandGrammar.FindStringSubmatch(s)
+	if spelling == nil {
 		return Number{}, false
+	}
+	if numerator, denominator := spelling[1], spelling[2]; denominator != "" {
+		return ratio(numerator, denominator)
 	}
 	value, ok := new(big.Rat).SetString(s)
 	if !ok {
 		return Number{}, false
 	}
 	return Number{r: *value}, true
+}
+
+// ratio is reached only through the grammar, whose denominator opens on 1–9, so
+// the zero divisor that would panic SetFrac is unspellable.
+func ratio(numerator, denominator string) (Number, bool) {
+	top, isTop := new(big.Int).SetString(numerator, 10)
+	bottom, isBottom := new(big.Int).SetString(denominator, 10)
+	if !isTop || !isBottom {
+		return Number{}, false
+	}
+	return Number{r: *new(big.Rat).SetFrac(top, bottom)}, true
 }
 
 func (n Number) String() string {
