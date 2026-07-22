@@ -82,9 +82,14 @@ Load-bearing; hold these everywhere (ADR 0003–0008).
   `math/big.Rat`; **nothing above the boundary references `big.Rat`** — existence
   proves validity. The domain is closed under `+ − × ÷` (guard ÷0).
 - **Strings on the wire, never JSON numbers** (a JSON number is float64 and loses
-  exactness). Inputs are **decimal strings** (`^-?\d+(\.\d+)?$`); results are
-  **exact rationals in lowest terms** (`^-?\d+(/[1-9]\d*)?$` — e.g. `"1/3"`, `"5"`,
-  `"-7/2"`). The backend **never rounds**; display precision is the frontend's.
+  exactness). Results are **exact rationals in lowest terms** (`^-?\d+(/[1-9]\d*)?$` —
+  e.g. `"1/3"`, `"5"`, `"-7/2"`); operands accept that spelling *and* the decimal a
+  person types (`^-?\d+(\.\d+|/[1-9]\d*)?$`), so **every result is a valid operand**
+  and a chain of calculations stays exact (ADR 10). A zero denominator is unspellable,
+  making `1/0` `MALFORMED_INPUT` rather than `DIVISION_BY_ZERO`. Inside a fraction
+  `big.Rat.SetString` honours base prefixes and reads `"010/2"` as `4`, so the fraction
+  form is built from two base-10 `big.Int`s instead. The backend **never rounds**;
+  display precision is the frontend's.
 - **One endpoint:** `POST /api/v1/calculations` (POST stands in for `QUERY`).
   **Strict decode**: unknown `kind`/`operator`, missing field, extra field, duplicate
   member, trailing content, or a body not declared `application/json` → rejected at the
@@ -243,7 +248,7 @@ since the approved set is an ADR-level decision.
   default 8080).
 - Backend, directly (from `backend/`): `go build ./...`, `go vet ./...`,
   `go test -count=1 ./...`, `go run ./cmd/calculator`. Fuzz a target with
-  `go test ./internal/domain -run '^$' -fuzz FuzzParseDecimal -fuzztime 30s`
+  `go test ./internal/domain -run '^$' -fuzz FuzzParseOperand -fuzztime 30s`
   (same shape for `FuzzHandler` under `./internal/handling`). **Every direct `go`
   command needs `GOEXPERIMENT=jsonv2`** — the `Makefile` exports it, a bare shell
   does not, and without it the module will not compile.

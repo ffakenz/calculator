@@ -70,9 +70,11 @@ while its status turns on which layer failed. The contract is
 [`docs/api-spec.yml`](docs/api-spec.yml) (OpenAPI 3.1) — the source of truth for both
 sides.
 
-Operands are **decimal strings**, results are **exact rationals in lowest terms**.
-Numbers never cross as JSON numbers, because a JSON number is a float64 and would
-lose exactness before the backend parsed it.
+Numbers cross as strings, never as JSON numbers: a JSON number is a float64 and would
+lose exactness before the backend parsed it. Results are **exact rationals in lowest
+terms**, and operands accept that same spelling alongside the decimal a person types
+([ADR 10](docs/adr/0010-every-result-is-a-valid-operand.md)) — so a result can be sent
+straight back as the next operand and a chain of calculations stays exact throughout.
 
 ### A calculation
 
@@ -101,6 +103,23 @@ frontend decides how many digits to render
 ([ADR 6](docs/adr/0006-result-representation-and-display-precision.md)). The backend
 never rounds.
 
+### Chaining — the result becomes the next operand
+
+```bash
+curl -X POST localhost:8080/api/v1/calculations \
+  -H 'Content-Type: application/json' \
+  -d '{"kind":"binary","operator":"multiply","left":"22/7","right":"7"}'
+```
+```json
+{ "ok": true, "result": "22" }
+```
+
+A calculator chains, and the frontend assembles a chain from single calls. Because the
+operand grammar admits the exact rational the previous call answered with, `22 ÷ 7 × 7`
+comes back as `22` rather than a rounded near-miss
+([ADR 10](docs/adr/0010-every-result-is-a-valid-operand.md)). A zero denominator is
+unspellable, so `1/0` is `MALFORMED_INPUT` rather than `DIVISION_BY_ZERO`.
+
 ### Division by zero — `200`, not `4xx`
 
 ```bash
@@ -124,7 +143,7 @@ curl -X POST localhost:8080/api/v1/calculations \
   -d '{"kind":"binary","operator":"add","left":"x","right":"1"}'
 ```
 ```json
-{ "ok": false, "error": { "code": "MALFORMED_INPUT", "message": "left is not a decimal number" } }
+{ "ok": false, "error": { "code": "MALFORMED_INPUT", "message": "left is not a number" } }
 ```
 
 Decoding is strict: a missing field, an unknown field, a duplicate field, trailing

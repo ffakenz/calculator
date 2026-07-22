@@ -19,7 +19,7 @@ whatever comes back.
 
 ### Mapping — wire ↔ domain
 Translate at the boundary: strict-decode the request into the domain operation,
-parsing each decimal-string operand into a `Number`; encode the result-or-error into
+parsing each operand string into a `Number`; encode the result-or-error into
 the response DTO; map the outcome to a status — `MALFORMED_INPUT` → `400`, success and
 `DIVISION_BY_ZERO` → `200` (ADRs 3–6). Decoding uses `encoding/json/v2`, which
 matches field names case-sensitively and rejects unknown members; the standard
@@ -32,9 +32,10 @@ is separated from a body that was read and found wanting — both are `MALFORMED
 but only the second is a claim about what the body said.
 - *Invariants:* parse, don't validate — an unknown `kind`/field/operator, a duplicate
   member, an undeclared media type, or a non-numeric operand never becomes a value, it
-  becomes `MALFORMED_INPUT`; the two grammars meet here — decimal strings in, an exact
-  rational string out; and the status a code earns is decided by an exhaustive case over
-  the codes, so a code added later cannot inherit `200` by falling through.
+  becomes `MALFORMED_INPUT`; the grammars meet here — a decimal or an exact rational in,
+  an exact rational out, so what this layer emits it also accepts (ADR 10); and the status
+  a code earns is decided by an exhaustive case over the codes, so a code added later
+  cannot inherit `200` by falling through.
 
 ### Service — application core (inbound port)
 The use case "evaluate a calculation": take a validated operation, return a typed

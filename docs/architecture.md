@@ -29,7 +29,7 @@ flowchart TB
     Service -.-> Repo
   end
 
-  FClient ==>|"POST /api/v1/calculations · operands as decimal strings"| Handling
+  FClient ==>|"POST /api/v1/calculations · operands as decimal or exact-rational strings"| Handling
   Handling ==>|"200 result or DIVISION_BY_ZERO · 400 MALFORMED_INPUT · result: exact rational"| FClient
   FClient --> FDisp
 ```
@@ -66,8 +66,10 @@ client, and the result display that owns display precision — detail in
 | OpenAPI is the contract source | [7](adr/0007-openapi-as-the-contract-source.md) | api-spec.yml |
 | Hexagonal layering | [8](adr/0008-hexagonal-architecture.md) | backend architecture |
 | Contract enforced by schema validation | [9](adr/0009-schema-validation-in-the-contract-tests.md) | backend architecture, overview |
+| Every result is a valid operand | [10](adr/0010-every-result-is-a-valid-operand.md) | api-spec.yml, backend architecture |
 
 The result crosses as an exact rational (ADR 6); how many decimals to render is the
-frontend's decision, and the endpoint never rounds. The response union is
+frontend's decision, and the endpoint never rounds. Operands admit that same spelling,
+so the frontend can send a result straight back and a chain stays exact (ADR 10). The response union is
 transport-agnostic — the same value a later WebSocket or `QUERY` mode would carry
 (ADR 5) — so the status is HTTP's, the union is the contract's.
