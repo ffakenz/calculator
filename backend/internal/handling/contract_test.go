@@ -1,6 +1,7 @@
 package handling_test
 
 import (
+	"context"
 	"encoding/json"
 	"math/rand"
 	"net/http"
@@ -8,161 +9,227 @@ import (
 	"reflect"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"testing"
 	"testing/quick"
+
+	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/getkin/kin-openapi/openapi3filter"
+	"github.com/getkin/kin-openapi/routers"
 
 	"github.com/ffakenz/calculator/backend/internal/handling"
 	"github.com/ffakenz/calculator/backend/internal/service"
 )
 
 const (
-	operatorEnum  = "components.schemas.Operator.enum"
-	kindEnum      = "components.schemas.BinaryOperation.properties.kind.enum"
-	errorCodeEnum = "components.schemas.ErrorCode.enum"
-	decimalRegex  = "components.schemas.DecimalString.pattern"
-	rationalRegex = "components.schemas.RationalString.pattern"
+	specPath     = "../../../docs/api-spec.yml"
+	specEndpoint = "/calculations"
+	serverPrefix = "/api/v1"
 )
 
-var handler = handling.NewHandler(service.New())
+var (
+	handler = handling.NewHandler(service.New())
 
-func TestSpecExamplesReplayThroughTheHandler(t *testing.T) {
-	replay := []struct {
-		requestExample  string
-		request         map[string]any
-		status          int
-		responseExample string
+	// contract is docs/api-spec.yml, the oracle every assertion below reads.
+	// Loaded once: a spec that does not parse or does not satisfy OpenAPI is a
+	// failure of the contract itself, before any handler is exercised.
+	contract = mustLoadContract()
+
+	// route is built directly from the document rather than through
+	// routers/gorillamux: one path and one method do not justify importing a
+	// router into a service that deliberately has none (ADR 9).
+	route = mustFindRoute(contract)
+)
+
+func mustLoadContract() *openapi3.T {
+	document, err := openapi3.NewLoader().LoadFromFile(specPath)
+	if err != nil {
+		panic("cannot load " + specPath + ": " + err.Error())
+	}
+	if err := document.Validate(context.Background()); err != nil {
+		panic(specPath + " is not a valid OpenAPI document: " + err.Error())
+	}
+	return document
+}
+
+func mustFindRoute(document *openapi3.T) *routers.Route {
+	item := document.Paths.Find(specEndpoint)
+	if item == nil || item.Post == nil {
+		panic(specPath + " declares no POST " + specEndpoint)
+	}
+	return &routers.Route{
+		Spec:      document,
+		Path:      specEndpoint,
+		PathItem:  item,
+		Method:    http.MethodPost,
+		Operation: item.Post,
+	}
+}
+
+// conforms validates an exchange against the whole schema — every constraint in
+// the document, not the subset someone remembered to assert.
+func conforms(t *testing.T, request *http.Request, recorder *httptest.ResponseRecorder) error {
+	t.Helper()
+	input := &openapi3filter.ResponseValidationInput{
+		RequestValidationInput: &openapi3filter.RequestValidationInput{Request: request, Route: route},
+		Status:                 recorder.Code,
+		Header:                 recorder.Header(),
+		Options:                &openapi3filter.Options{IncludeResponseStatus: true},
+	}
+	input.SetBodyBytes(recorder.Body.Bytes())
+	return openapi3filter.ValidateResponse(context.Background(), input)
+}
+
+func TestEveryResponseConformsToTheSchema(t *testing.T) {
+	exchanges := []struct {
+		name string
+		body any
 	}{
-		{requestExample: "divide", status: 200, responseExample: "success-nonterminating"},
-		{requestExample: "add-decimals", status: 200, responseExample: "success"},
-		{request: binaryRequest(t, "divide", "1", "0"), status: 200, responseExample: "division-by-zero"},
-		{request: binaryRequest(t, "add", "x", "1"), status: 400, responseExample: "malformed"},
+		{"success", binaryRequest("add", "0.1", "0.2")},
+		{"non-terminating", binaryRequest("divide", "22", "7")},
+		{"division by zero", binaryRequest("divide", "1", "0")},
+		{"malformed operand", binaryRequest("add", "x", "1")},
+		{"unknown operator", binaryRequest("modulo", "1", "2")},
+		{"unknown kind", map[string]any{"kind": "unary", "operator": "add", "left": "1", "right": "2"}},
+		{"missing field", map[string]any{"kind": "binary", "operator": "add", "left": "1"}},
+		{"case-variant field", map[string]any{"KIND": "binary", "OPERATOR": "add", "LEFT": "1", "RIGHT": "2"}},
+	}
+	for _, exchange := range exchanges {
+		request, recorder := exchangeOf(t, encode(t, exchange.body))
+		if err := conforms(t, request, recorder); err != nil {
+			t.Errorf("%s: %v\nbody: %s", exchange.name, err, recorder.Body)
+		}
+	}
+}
+
+// The spec's own examples, replayed through the real handler. Schema conformance
+// proves the shape; only these prove the arithmetic the document advertises.
+func TestSpecExamplesReplayThroughTheHandler(t *testing.T) {
+	requests := operationExamples(t, route.Operation.RequestBody.Value.Content)
+	replay := []struct {
+		request  string
+		status   int
+		response string
+	}{
+		{request: "divide", status: http.StatusOK, response: "success-nonterminating"},
+		{request: "add-decimals", status: http.StatusOK, response: "success"},
 	}
 	for _, example := range replay {
-		request := example.request
-		if example.requestExample != "" {
-			request = contract.object(t, requestExamples(t)+"."+example.requestExample+".value")
+		body, found := requests[example.request]
+		if !found {
+			t.Fatalf("the spec has no request example %q", example.request)
 		}
-		expected := contract.object(t, responseExamples(t, example.status)+"."+example.responseExample+".value")
+		expected := responseExample(t, example.status, example.response)
 
-		status, body := post(t, canonical(t, request))
+		_, recorder := exchangeOf(t, encode(t, body))
 
-		if status != example.status {
-			t.Errorf("%s: status %d, want %d", example.responseExample, status, example.status)
+		if recorder.Code != example.status {
+			t.Errorf("%s: status %d, want %d", example.response, recorder.Code, example.status)
 		}
-		if got := canonical(t, decode(t, body)); got != canonical(t, expected) {
-			t.Errorf("%s: body %s, want %s", example.responseExample, got, canonical(t, expected))
+		if got := recorder.Body.String(); strings.TrimSpace(got) != encode(t, expected) {
+			t.Errorf("%s: body %s, want %s", example.response, got, encode(t, expected))
+		}
+	}
+}
+
+// Every documented failure example must be reachable from the boundary, so a
+// documented error cannot describe something the service never returns.
+func TestDocumentedFailuresAreReachable(t *testing.T) {
+	reachable := map[string]map[string]any{
+		"division-by-zero": binaryRequest("divide", "1", "0"),
+		"malformed":        binaryRequest("add", "x", "1"),
+	}
+	for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
+		for name, example := range examplesFor(t, status) {
+			request, found := reachable[name]
+			if !found {
+				continue
+			}
+			_, recorder := exchangeOf(t, encode(t, request))
+			if recorder.Code != status {
+				t.Errorf("%s: status %d, want %d", name, recorder.Code, status)
+			}
+			if got, want := errorCode(t, recorder), documentedCode(t, example); got != want {
+				t.Errorf("%s: code %q, want %q", name, got, want)
+			}
 		}
 	}
 }
 
 func TestSpecOperatorsAreAcceptedAndOthersAreNot(t *testing.T) {
-	for _, operator := range contract.list(t, operatorEnum) {
-		status, body := post(t, canonical(t, binaryRequest(t, operator, "6", "3")))
-		if status != http.StatusOK || decode(t, body)["ok"] != true {
-			t.Errorf("operator %q: status %d, body %s", operator, status, body)
+	known := enumOf(t, "Operator")
+	for _, operator := range known {
+		_, recorder := exchangeOf(t, encode(t, binaryRequest(operator, "6", "3")))
+		if recorder.Code != http.StatusOK || !decode(t, recorder)["ok"].(bool) {
+			t.Errorf("operator %q: status %d, body %s", operator, recorder.Code, recorder.Body)
 		}
 	}
-
-	known := contract.list(t, operatorEnum)
-	rejected := func(name unknownName) bool {
+	check(t, func(name unknownName) bool {
 		if contains(known, string(name)) {
 			return true
 		}
-		status, body := post(t, canonical(t, binaryRequest(t, string(name), "6", "3")))
-		return status == http.StatusBadRequest && errorCode(t, body) == "MALFORMED_INPUT"
-	}
-	check(t, rejected)
+		_, recorder := exchangeOf(t, encode(t, binaryRequest(string(name), "6", "3")))
+		return recorder.Code == http.StatusBadRequest && errorCode(t, recorder) == "MALFORMED_INPUT"
+	})
 }
 
 func TestSpecKindIsTheOnlyAcceptedDiscriminant(t *testing.T) {
-	known := contract.list(t, kindEnum)
+	known := propertyEnum(t, "BinaryOperation", "kind")
 	for _, kind := range known {
-		request := binaryRequest(t, "add", "6", "3")
+		request := binaryRequest("add", "6", "3")
 		request["kind"] = kind
-		if status, _ := post(t, canonical(t, request)); status != http.StatusOK {
-			t.Errorf("kind %q: status %d, want 200", kind, status)
+		if _, recorder := exchangeOf(t, encode(t, request)); recorder.Code != http.StatusOK {
+			t.Errorf("kind %q: status %d, want 200", kind, recorder.Code)
 		}
 	}
-
-	rejected := func(name unknownName) bool {
+	check(t, func(name unknownName) bool {
 		if contains(known, string(name)) {
 			return true
 		}
-		request := binaryRequest(t, "add", "6", "3")
+		request := binaryRequest("add", "6", "3")
 		request["kind"] = string(name)
-		status, body := post(t, canonical(t, request))
-		return status == http.StatusBadRequest && errorCode(t, body) == "MALFORMED_INPUT"
-	}
-	check(t, rejected)
+		_, recorder := exchangeOf(t, encode(t, request))
+		return recorder.Code == http.StatusBadRequest && errorCode(t, recorder) == "MALFORMED_INPUT"
+	})
 }
 
+// Schema validation proves a response conforms; it cannot prove the boundary
+// accepts exactly what the spec admits. That is this property's job.
 func TestOperandsAreAcceptedExactlyOnTheSpecPattern(t *testing.T) {
-	grammar := regexp.MustCompile(contract.scalar(t, decimalRegex))
-	agrees := func(left, right maybeDecimal) bool {
-		status, body := post(t, canonical(t, binaryRequest(t, "add", string(left), string(right))))
+	grammar := regexp.MustCompile(patternOf(t, "DecimalString"))
+	check(t, func(left, right maybeDecimal) bool {
+		_, recorder := exchangeOf(t, encode(t, binaryRequest("add", string(left), string(right))))
 		if grammar.MatchString(string(left)) && grammar.MatchString(string(right)) {
-			return status == http.StatusOK
+			return recorder.Code == http.StatusOK
 		}
-		return status == http.StatusBadRequest && errorCode(t, body) == "MALFORMED_INPUT"
-	}
-	check(t, agrees)
-}
-
-func TestResultsMatchTheSpecRationalPattern(t *testing.T) {
-	grammar := regexp.MustCompile(contract.scalar(t, rationalRegex))
-	operators := contract.list(t, operatorEnum)
-	renders := func(left, right decimalOperand) bool {
-		for _, operator := range operators {
-			status, body := post(t, canonical(t, binaryRequest(t, operator, string(left), string(right))))
-			if status != http.StatusOK {
-				return false
-			}
-			response := decode(t, body)
-			if response["ok"] != true {
-				continue
-			}
-			result, isString := response["result"].(string)
-			if !isString || !grammar.MatchString(result) {
-				return false
-			}
-		}
-		return true
-	}
-	check(t, renders)
+		return recorder.Code == http.StatusBadRequest && errorCode(t, recorder) == "MALFORMED_INPUT"
+	})
 }
 
 func TestDecodingIsStrict(t *testing.T) {
-	if additional := contract.scalar(t, "components.schemas.BinaryOperation.additionalProperties"); additional != "false" {
-		t.Fatalf("spec allows additional properties (%s); this test assumes strict decoding", additional)
-	}
-	for _, field := range contract.list(t, "components.schemas.BinaryOperation.required") {
-		request := binaryRequest(t, "add", "6", "3")
+	for _, field := range requiredOf(t, "BinaryOperation") {
+		request := binaryRequest("add", "6", "3")
 		delete(request, field)
-		status, body := post(t, canonical(t, request))
-		if status != http.StatusBadRequest || errorCode(t, body) != "MALFORMED_INPUT" {
-			t.Errorf("without %q: status %d, body %s", field, status, body)
+		_, recorder := exchangeOf(t, encode(t, request))
+		if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != "MALFORMED_INPUT" {
+			t.Errorf("without %q: status %d, body %s", field, recorder.Code, recorder.Body)
 		}
 	}
-
-	rejected := func(field unknownName) bool {
-		request := binaryRequest(t, "add", "6", "3")
+	check(t, func(field unknownName) bool {
+		request := binaryRequest("add", "6", "3")
 		if _, known := request[string(field)]; known {
 			return true
 		}
 		request[string(field)] = "1"
-		status, body := post(t, canonical(t, request))
-		return status == http.StatusBadRequest && errorCode(t, body) == "MALFORMED_INPUT"
-	}
-	check(t, rejected)
+		_, recorder := exchangeOf(t, encode(t, request))
+		return recorder.Code == http.StatusBadRequest && errorCode(t, recorder) == "MALFORMED_INPUT"
+	})
 
-	// The body is one calculation, so anything following it is not the contract.
-	one := canonical(t, binaryRequest(t, "add", "6", "3"))
+	one := encode(t, binaryRequest("add", "6", "3"))
 	for _, body := range []string{one + one, one + " garbage"} {
-		status, response := post(t, body)
-		if status != http.StatusBadRequest || errorCode(t, response) != "MALFORMED_INPUT" {
-			t.Errorf("trailing content: status %d, body %s", status, response)
+		_, recorder := exchangeOf(t, body)
+		if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != "MALFORMED_INPUT" {
+			t.Errorf("trailing content: status %d, body %s", recorder.Code, recorder.Body)
 		}
 	}
 }
@@ -171,78 +238,36 @@ func TestDecodingIsStrict(t *testing.T) {
 // encoding/json's case-insensitive struct matching would otherwise accept one —
 // or let it overwrite the field it shadows.
 func TestFieldNamesAreMatchedExactly(t *testing.T) {
-	required := contract.list(t, "components.schemas.BinaryOperation.required")
-	for _, field := range required {
+	for _, field := range requiredOf(t, "BinaryOperation") {
 		for _, variant := range []string{strings.ToUpper(field), capitalize(field)} {
 			if variant == field {
 				continue
 			}
-			renamed := binaryRequest(t, "add", "6", "3")
+			renamed := binaryRequest("add", "6", "3")
 			renamed[variant] = renamed[field]
 			delete(renamed, field)
-			status, body := post(t, canonical(t, renamed))
-			if status != http.StatusBadRequest || errorCode(t, body) != "MALFORMED_INPUT" {
-				t.Errorf("%q renamed to %q: status %d, body %s", field, variant, status, body)
-			}
 
-			shadowed := binaryRequest(t, "add", "6", "3")
+			shadowed := binaryRequest("add", "6", "3")
 			shadowed[variant] = "999"
-			status, body = post(t, canonical(t, shadowed))
-			if status != http.StatusBadRequest || errorCode(t, body) != "MALFORMED_INPUT" {
-				t.Errorf("%q shadowed by %q: status %d, body %s", field, variant, status, body)
+
+			for label, request := range map[string]map[string]any{"renamed": renamed, "shadowed": shadowed} {
+				_, recorder := exchangeOf(t, encode(t, request))
+				if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != "MALFORMED_INPUT" {
+					t.Errorf("%q %s as %q: status %d, body %s", field, label, variant, recorder.Code, recorder.Body)
+				}
 			}
 		}
 	}
 }
 
-func TestResponsesCarryTheSpecifiedMediaType(t *testing.T) {
-	for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
-		declared := contract.children(t, response(t, status)+".content")
-		if len(declared) != 1 {
-			t.Fatalf("%d declares %d media types; this test assumes one", status, len(declared))
-		}
-		body := canonical(t, binaryRequest(t, "add", "6", "3"))
-		if status == http.StatusBadRequest {
-			body = "not a calculation"
-		}
-		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, endpoint(t), strings.NewReader(body)))
-		if recorder.Code != status {
-			t.Fatalf("status %d, want %d", recorder.Code, status)
-		}
-		if got := recorder.Header().Get("Content-Type"); got != declared[0] {
-			t.Errorf("%d: Content-Type %q, want %q", status, got, declared[0])
-		}
-	}
-}
-
-func TestResponsesCarryExactlyTheSpecifiedKeys(t *testing.T) {
-	_, body := post(t, canonical(t, binaryRequest(t, "add", "6", "3")))
-	success := decode(t, body)
-	assertKeys(t, success, contract.list(t, "components.schemas.SuccessResponse.required"))
-	if ok := success["ok"]; ok != parseFlow(contract.scalar(t, "components.schemas.SuccessResponse.properties.ok.const")) {
-		t.Errorf("success ok = %v, want the spec's const", ok)
-	}
-
-	_, body = post(t, canonical(t, binaryRequest(t, "divide", "1", "0")))
-	failure := decode(t, body)
-	assertKeys(t, failure, contract.list(t, "components.schemas.ErrorResponse.required"))
-	if ok := failure["ok"]; ok != parseFlow(contract.scalar(t, "components.schemas.ErrorResponse.properties.ok.const")) {
-		t.Errorf("failure ok = %v, want the spec's const", ok)
-	}
-	nested, isObject := failure["error"].(map[string]any)
-	if !isObject {
-		t.Fatalf("error is not an object: %s", body)
-	}
-	assertKeys(t, nested, contract.list(t, "components.schemas.Error.required"))
-}
-
+// Both codes reachable, and no others: validation proves each response's code is
+// declared, never that the declared set is exhausted.
 func TestReachableErrorCodesAreExactlyTheSpecEnum(t *testing.T) {
-	_, malformed := post(t, canonical(t, binaryRequest(t, "add", "x", "1")))
-	_, byZero := post(t, canonical(t, binaryRequest(t, "divide", "1", "0")))
+	_, malformed := exchangeOf(t, encode(t, binaryRequest("add", "x", "1")))
+	_, byZero := exchangeOf(t, encode(t, binaryRequest("divide", "1", "0")))
 
 	reached := []string{errorCode(t, malformed), errorCode(t, byZero)}
-	declared := contract.list(t, errorCodeEnum)
+	declared := enumOf(t, "ErrorCode")
 	sort.Strings(reached)
 	sort.Strings(declared)
 	if !reflect.DeepEqual(reached, declared) {
@@ -251,116 +276,178 @@ func TestReachableErrorCodesAreExactlyTheSpecEnum(t *testing.T) {
 }
 
 func TestOnlyTheSpecifiedMethodIsServed(t *testing.T) {
-	served := contract.children(t, "paths."+specPathKey(t))
-	if !reflect.DeepEqual(served, []string{"post"}) {
-		t.Fatalf("spec declares operations %v; this test assumes only post", served)
+	item := contract.Paths.Find(specEndpoint)
+	for method, operation := range item.Operations() {
+		if operation != nil && method != http.MethodPost {
+			t.Fatalf("spec declares %s; this test assumes POST alone", method)
+		}
 	}
-	refused := http.StatusMethodNotAllowed
-	if !contains(contract.children(t, "paths."+specPathKey(t)+".post.responses"), strconv.Itoa(refused)) {
+	refused, declared := http.StatusMethodNotAllowed, item.Post.Responses.Status(http.StatusMethodNotAllowed)
+	if declared == nil {
 		t.Fatalf("spec does not declare %d for an unserved method", refused)
 	}
-	allowed := contract.scalar(t, response(t, refused)+".headers.Allow.schema.const")
+	allowed := declared.Value.Headers["Allow"].Value.Schema.Value.Const
 
-	body := canonical(t, binaryRequest(t, "add", "6", "3"))
 	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete} {
 		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, httptest.NewRequest(method, endpoint(t), strings.NewReader(body)))
+		request := httptest.NewRequest(method, serverPrefix+specEndpoint, strings.NewReader("{}"))
+		handler.ServeHTTP(recorder, request)
 		if recorder.Code != refused {
 			t.Errorf("%s: status %d, want %d", method, recorder.Code, refused)
 		}
 		if got := recorder.Header().Get("Allow"); got != allowed {
-			t.Errorf("%s: Allow %q, want %q", method, got, allowed)
+			t.Errorf("%s: Allow %q, want %v", method, got, allowed)
 		}
 		if recorder.Body.Len() != 0 {
-			t.Errorf("%s: body %s, want none", method, recorder.Body.Bytes())
+			t.Errorf("%s: body %s, want none", method, recorder.Body)
 		}
 	}
 }
 
+// Arbitrary bytes in, a conforming response out — every iteration checked
+// against the whole schema, not a hand-written shape assertion (ADR 9).
 func FuzzHandler(f *testing.F) {
-	f.Add(`{"kind":"binary","operator":"add","left":"0.1","right":"0.2"}`)
-	f.Add(`{"kind":"binary","operator":"divide","left":"1","right":"0"}`)
-	f.Add(`{"kind":"binary","operator":"add","left":"1"}`)
-	f.Add(`{`)
-	f.Add(``)
+	for _, seed := range []string{
+		`{"kind":"binary","operator":"add","left":"0.1","right":"0.2"}`,
+		`{"kind":"binary","operator":"divide","left":"1","right":"0"}`,
+		`{"kind":"binary","operator":"add","left":"1"}`,
+		`{"kind":"binary","operator":"add","left":"1","right":"2","LEFT":"9"}`,
+		`{`, ``,
+	} {
+		f.Add(seed)
+	}
 	f.Fuzz(func(t *testing.T, body string) {
-		status, raw := post(t, body)
-		if status != http.StatusOK && status != http.StatusBadRequest {
-			t.Fatalf("status %d for %q", status, body)
-		}
-		response := decode(t, raw)
-		ok, isBool := response["ok"].(bool)
-		if !isBool {
-			t.Fatalf("no ok discriminant in %s", raw)
-		}
-		if ok {
-			assertKeys(t, response, contract.list(t, "components.schemas.SuccessResponse.required"))
-			return
-		}
-		assertKeys(t, response, contract.list(t, "components.schemas.ErrorResponse.required"))
-		if !contains(contract.list(t, errorCodeEnum), errorCode(t, raw)) {
-			t.Fatalf("undeclared error code in %s", raw)
+		request, recorder := exchangeOf(t, body)
+		if err := conforms(t, request, recorder); err != nil {
+			t.Fatalf("response violates the spec: %v\nrequest: %q\nresponse: %s", err, body, recorder.Body)
 		}
 	})
 }
 
-func specPathKey(t *testing.T) string {
+func exchangeOf(t *testing.T, body string) (*http.Request, *httptest.ResponseRecorder) {
 	t.Helper()
-	declared := contract.children(t, "paths")
-	if len(declared) != 1 {
-		t.Fatalf("spec declares %d paths; this suite assumes one", len(declared))
-	}
-	return declared[0]
-}
-
-func endpoint(t *testing.T) string {
-	t.Helper()
-	return contract.scalar(t, "servers.url") + specPathKey(t)
-}
-
-func requestExamples(t *testing.T) string {
-	t.Helper()
-	return "paths." + specPathKey(t) + ".post.requestBody.content.application/json.examples"
-}
-
-func response(t *testing.T, status int) string {
-	t.Helper()
-	return "paths." + specPathKey(t) + ".post.responses." + strconv.Itoa(status)
-}
-
-func responseExamples(t *testing.T, status int) string {
-	t.Helper()
-	return response(t, status) + ".content.application/json.examples"
-}
-
-func send(t *testing.T, method, body string) (int, []byte) {
-	t.Helper()
+	request := httptest.NewRequest(http.MethodPost, serverPrefix+specEndpoint, strings.NewReader(body))
+	request.Header.Set("Content-Type", "application/json")
 	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(method, endpoint(t), strings.NewReader(body)))
-	return recorder.Code, recorder.Body.Bytes()
+	handler.ServeHTTP(recorder, request)
+	return request, recorder
 }
 
-func post(t *testing.T, body string) (int, []byte) {
+func schemaOf(t *testing.T, name string) *openapi3.Schema {
 	t.Helper()
-	return send(t, http.MethodPost, body)
+	schema, declared := contract.Components.Schemas[name]
+	if !declared {
+		t.Fatalf("the spec declares no schema %q", name)
+	}
+	return schema.Value
 }
 
-func binaryRequest(t *testing.T, operator, left, right string) map[string]any {
+func enumOf(t *testing.T, name string) []string {
 	t.Helper()
-	kinds := contract.list(t, kindEnum)
-	return map[string]any{"kind": kinds[0], "operator": operator, "left": left, "right": right}
+	return asStrings(t, schemaOf(t, name).Enum)
 }
 
-func decode(t *testing.T, body []byte) map[string]any {
+func propertyEnum(t *testing.T, schema, property string) []string {
+	t.Helper()
+	declared, found := schemaOf(t, schema).Properties[property]
+	if !found {
+		t.Fatalf("%s declares no property %q", schema, property)
+	}
+	return asStrings(t, declared.Value.Enum)
+}
+
+func patternOf(t *testing.T, name string) string {
+	t.Helper()
+	pattern := schemaOf(t, name).Pattern
+	if pattern == "" {
+		t.Fatalf("%s declares no pattern", name)
+	}
+	return pattern
+}
+
+func requiredOf(t *testing.T, name string) []string {
+	t.Helper()
+	required := schemaOf(t, name).Required
+	if len(required) == 0 {
+		t.Fatalf("%s requires no fields", name)
+	}
+	return required
+}
+
+func asStrings(t *testing.T, values []any) []string {
+	t.Helper()
+	if len(values) == 0 {
+		t.Fatal("the spec declares an empty enum")
+	}
+	strung := make([]string, 0, len(values))
+	for _, value := range values {
+		text, isString := value.(string)
+		if !isString {
+			t.Fatalf("enum member %v is not a string", value)
+		}
+		strung = append(strung, text)
+	}
+	return strung
+}
+
+func operationExamples(t *testing.T, content openapi3.Content) map[string]any {
+	t.Helper()
+	media, declared := content["application/json"]
+	if !declared {
+		t.Fatal("the spec declares no application/json content")
+	}
+	examples := make(map[string]any, len(media.Examples))
+	for name, example := range media.Examples {
+		examples[name] = example.Value.Value
+	}
+	return examples
+}
+
+func examplesFor(t *testing.T, status int) map[string]any {
+	t.Helper()
+	response := route.Operation.Responses.Status(status)
+	if response == nil {
+		t.Fatalf("the spec declares no %d response", status)
+	}
+	return operationExamples(t, response.Value.Content)
+}
+
+func responseExample(t *testing.T, status int, name string) any {
+	t.Helper()
+	example, found := examplesFor(t, status)[name]
+	if !found {
+		t.Fatalf("the spec has no %d example %q", status, name)
+	}
+	return example
+}
+
+func documentedCode(t *testing.T, example any) string {
+	t.Helper()
+	body, isObject := example.(map[string]any)
+	if !isObject {
+		t.Fatalf("example %v is not an object", example)
+	}
+	failure, isObject := body["error"].(map[string]any)
+	if !isObject {
+		t.Fatalf("example %v carries no error object", example)
+	}
+	return failure["code"].(string)
+}
+
+func binaryRequest(operator, left, right string) map[string]any {
+	return map[string]any{"kind": "binary", "operator": operator, "left": left, "right": right}
+}
+
+func decode(t *testing.T, recorder *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
 	var decoded map[string]any
-	if err := json.Unmarshal(body, &decoded); err != nil {
-		t.Fatalf("response is not a JSON object: %s", body)
+	if err := json.Unmarshal(recorder.Body.Bytes(), &decoded); err != nil {
+		t.Fatalf("response is not a JSON object: %s", recorder.Body)
 	}
 	return decoded
 }
 
-func canonical(t *testing.T, value any) string {
+func encode(t *testing.T, value any) string {
 	t.Helper()
 	encoded, err := json.Marshal(value)
 	if err != nil {
@@ -369,31 +456,17 @@ func canonical(t *testing.T, value any) string {
 	return string(encoded)
 }
 
-func errorCode(t *testing.T, body []byte) string {
+func errorCode(t *testing.T, recorder *httptest.ResponseRecorder) string {
 	t.Helper()
-	nested, isObject := decode(t, body)["error"].(map[string]any)
+	failure, isObject := decode(t, recorder)["error"].(map[string]any)
 	if !isObject {
-		t.Fatalf("no error object in %s", body)
+		t.Fatalf("no error object in %s", recorder.Body)
 	}
-	code, isString := nested["code"].(string)
+	code, isString := failure["code"].(string)
 	if !isString {
-		t.Fatalf("no error code in %s", body)
+		t.Fatalf("no error code in %s", recorder.Body)
 	}
 	return code
-}
-
-func assertKeys(t *testing.T, object map[string]any, required []string) {
-	t.Helper()
-	keys := make([]string, 0, len(object))
-	for key := range object {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	expected := append([]string(nil), required...)
-	sort.Strings(expected)
-	if !reflect.DeepEqual(keys, expected) {
-		t.Errorf("keys %v, spec requires exactly %v", keys, expected)
-	}
 }
 
 func capitalize(field string) string {
@@ -414,12 +487,6 @@ func check(t *testing.T, property any) {
 	if err := quick.Check(property, nil); err != nil {
 		t.Error(err)
 	}
-}
-
-type decimalOperand string
-
-func (decimalOperand) Generate(r *rand.Rand, _ int) reflect.Value {
-	return reflect.ValueOf(decimalOperand(generateDecimal(r)))
 }
 
 type maybeDecimal string
