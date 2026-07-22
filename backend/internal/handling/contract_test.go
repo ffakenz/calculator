@@ -133,7 +133,7 @@ func TestResultsMatchTheSpecRationalPattern(t *testing.T) {
 	check(t, renders)
 }
 
-func TestMissingAndUnknownFieldsAreRejected(t *testing.T) {
+func TestDecodingIsStrict(t *testing.T) {
 	if additional := contract.scalar(t, "components.schemas.BinaryOperation.additionalProperties"); additional != "false" {
 		t.Fatalf("spec allows additional properties (%s); this test assumes strict decoding", additional)
 	}
@@ -156,6 +156,15 @@ func TestMissingAndUnknownFieldsAreRejected(t *testing.T) {
 		return status == http.StatusBadRequest && errorCode(t, body) == "MALFORMED_INPUT"
 	}
 	check(t, rejected)
+
+	// The body is one calculation, so anything following it is not the contract.
+	one := canonical(t, binaryRequest(t, "add", "6", "3"))
+	for _, body := range []string{one + one, one + " garbage"} {
+		status, response := post(t, body)
+		if status != http.StatusBadRequest || errorCode(t, response) != "MALFORMED_INPUT" {
+			t.Errorf("trailing content: status %d, body %s", status, response)
+		}
+	}
 }
 
 func TestResponsesCarryExactlyTheSpecifiedKeys(t *testing.T) {
