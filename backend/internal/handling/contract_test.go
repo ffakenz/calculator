@@ -25,10 +25,13 @@ const (
 	specPath     = "../../../docs/api-spec.yml"
 	specEndpoint = "/calculations"
 	serverPrefix = "/api/v1"
+
+	allowedOrigin  = "http://localhost:5173"
+	strangerOrigin = "http://stranger.example"
 )
 
 var (
-	handler = handling.NewHandler(service.New())
+	handler = handling.NewHandler(service.New(), allowedOrigin)
 
 	// contract is docs/api-spec.yml, the oracle every assertion below reads.
 	// Loaded once: a spec that does not parse or does not satisfy OpenAPI is a
@@ -62,6 +65,19 @@ func mustFindRoute(document *openapi3.T) *routers.Route {
 		Method:    http.MethodPost,
 		Operation: item.Post,
 	}
+}
+
+// validatesAsRequest hands a body to the same machinery that validates
+// responses, so the request schema is enforced by the document rather than
+// restated in Go.
+func validatesAsRequest(t *testing.T, body string) error {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodPost, serverPrefix+specEndpoint, strings.NewReader(body))
+	request.Header.Set("Content-Type", mediaTypeOf(t))
+	return openapi3filter.ValidateRequest(context.Background(), &openapi3filter.RequestValidationInput{
+		Request: request,
+		Route:   route,
+	})
 }
 
 // conforms validates an exchange against every constraint the document expresses.
@@ -190,6 +206,40 @@ func TestSpecKindIsTheOnlyAcceptedDiscriminant(t *testing.T) {
 	})
 }
 
+// Response validation proves what the service writes. This proves what it
+// accepts, with the whole request schema as the oracle — `oneOf`, the
+// discriminator, the required set, `additionalProperties` and the operand
+// pattern together, rather than the subset a hand-written property remembers to
+// name. A request the document admits is answered; one it does not is refused.
+func TestTheBoundaryAcceptsExactlyTheDocumentedRequests(t *testing.T) {
+	check(t, func(candidate requestBody) bool {
+		body := encode(t, map[string]any(candidate))
+		documented := validatesAsRequest(t, body) == nil
+		_, recorder := exchangeOf(t, body)
+		if documented {
+			return recorder.Code == http.StatusOK
+		}
+		return recorder.Code == http.StatusBadRequest && errorCode(t, recorder) == "MALFORMED_INPUT"
+	})
+}
+
+// Two members of the same name make the answer depend on which one wins, and
+// JSON gives that no meaning. The decoder refuses rather than choosing — the
+// other half of the case-sensitivity argument, which only holds if a request
+// cannot name a field twice.
+func TestDuplicateMembersAreRefused(t *testing.T) {
+	for _, body := range []string{
+		`{"kind":"binary","operator":"add","left":"1","left":"2","right":"3"}`,
+		`{"kind":"binary","operator":"add","operator":"multiply","left":"2","right":"3"}`,
+		`{"kind":"binary","kind":"binary","operator":"add","left":"1","right":"2"}`,
+	} {
+		_, recorder := exchangeOf(t, body)
+		if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != "MALFORMED_INPUT" {
+			t.Errorf("%s: status %d, body %s", body, recorder.Code, recorder.Body)
+		}
+	}
+}
+
 // Schema validation proves a response conforms; it cannot prove the boundary
 // accepts exactly what the spec admits. That is this property's job.
 func TestOperandsAreAcceptedExactlyOnTheSpecPattern(t *testing.T) {
@@ -271,20 +321,27 @@ func TestReachableErrorCodesAreExactlyTheSpecEnum(t *testing.T) {
 	}
 }
 
-func TestOnlyTheSpecifiedMethodIsServed(t *testing.T) {
-	item := contract.Paths.Find(specEndpoint)
-	for method, operation := range item.Operations() {
-		if operation != nil && method != http.MethodPost {
-			t.Fatalf("spec declares %s; this test assumes POST alone", method)
-		}
-	}
-	refused, declared := http.StatusMethodNotAllowed, item.Post.Responses.Status(http.StatusMethodNotAllowed)
+// The spec names the methods it serves; every other method is refused, and the
+// Allow header it advertises must be exactly that set.
+func TestOnlyTheSpecifiedMethodsAreServed(t *testing.T) {
+	served := servedMethods(t)
+	refused := http.StatusMethodNotAllowed
+	declared := contract.Paths.Find(specEndpoint).Post.Responses.Status(refused)
 	if declared == nil {
 		t.Fatalf("spec does not declare %d for an unserved method", refused)
 	}
 	allowed := declared.Value.Headers["Allow"].Value.Schema.Value.Const
 
-	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete} {
+	if want := strings.Join(served, ", "); allowed != want {
+		t.Errorf("Allow advertises %v, but the spec serves %q", allowed, want)
+	}
+	for _, method := range []string{
+		http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete,
+		http.MethodOptions, http.MethodPost,
+	} {
+		if contains(served, method) {
+			continue
+		}
 		recorder := httptest.NewRecorder()
 		request := httptest.NewRequest(method, serverPrefix+specEndpoint, strings.NewReader("{}"))
 		handler.ServeHTTP(recorder, request)
@@ -297,6 +354,189 @@ func TestOnlyTheSpecifiedMethodIsServed(t *testing.T) {
 		if recorder.Body.Len() != 0 {
 			t.Errorf("%s: body %s, want none", method, recorder.Body)
 		}
+	}
+}
+
+// A browser reaches the endpoint only if the preflight grants its origin, so the
+// grant is contract, not configuration. Its headers are read from the document.
+func TestPreflightGrantsExactlyTheConfiguredOrigin(t *testing.T) {
+	granted := preflightOf(t, allowedOrigin)
+	if granted.Code != http.StatusNoContent {
+		t.Errorf("preflight: status %d, want %d", granted.Code, http.StatusNoContent)
+	}
+	if granted.Body.Len() != 0 {
+		t.Errorf("preflight: body %s, want none", granted.Body)
+	}
+	if got := granted.Header().Get("Access-Control-Allow-Origin"); got != allowedOrigin {
+		t.Errorf("preflight: Allow-Origin %q, want %q", got, allowedOrigin)
+	}
+	for header, want := range preflightHeaders(t) {
+		if got := granted.Header().Get(header); got != want {
+			t.Errorf("preflight: %s %q, want %v", header, got, want)
+		}
+	}
+
+	refused := preflightOf(t, strangerOrigin)
+	if refused.Code != http.StatusNoContent {
+		t.Errorf("stranger preflight: status %d, want %d", refused.Code, http.StatusNoContent)
+	}
+	if got := refused.Header().Get("Access-Control-Allow-Origin"); got != "" {
+		t.Errorf("stranger preflight: granted %q, want no grant", got)
+	}
+}
+
+// The grant rides on the calculation responses too — a preflight the browser
+// cannot follow up on is no use — and Vary marks every one of them.
+func TestCalculationResponsesCarryTheOriginPolicy(t *testing.T) {
+	vary, required := preflightHeaders(t)["Vary"]
+	if !required {
+		t.Fatal("the spec does not require Vary; every response's grant turns on Origin")
+	}
+	success := binaryRequest("add", "1", "2")
+	malformed := binaryRequest("add", "x", "2")
+	for _, exchange := range []struct {
+		name   string
+		origin string
+		body   map[string]any
+		grant  string
+	}{
+		{"success from the configured origin", allowedOrigin, success, allowedOrigin},
+		{"failure from the configured origin", allowedOrigin, malformed, allowedOrigin},
+		{"success from a stranger", strangerOrigin, success, ""},
+		{"same-origin call", "", success, ""},
+	} {
+		request := httptest.NewRequest(http.MethodPost, serverPrefix+specEndpoint, strings.NewReader(encode(t, exchange.body)))
+		request.Header.Set("Content-Type", "application/json")
+		if exchange.origin != "" {
+			request.Header.Set("Origin", exchange.origin)
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+
+		if got := recorder.Header().Get("Access-Control-Allow-Origin"); got != exchange.grant {
+			t.Errorf("%s: Allow-Origin %q, want %q", exchange.name, got, exchange.grant)
+		}
+		if got := recorder.Header().Get("Vary"); got != vary {
+			t.Errorf("%s: Vary %q, want %v", exchange.name, got, vary)
+		}
+	}
+}
+
+func servedMethods(t *testing.T) []string {
+	t.Helper()
+	var served []string
+	for method, operation := range contract.Paths.Find(specEndpoint).Operations() {
+		if operation != nil {
+			served = append(served, method)
+		}
+	}
+	if len(served) == 0 {
+		t.Fatalf("the spec declares no operation on %s", specEndpoint)
+	}
+	sort.Strings(served)
+	return served
+}
+
+// preflightHeaders is the grant the document requires of every preflight, read
+// from the spec so tightening it there is enough to bind the handler.
+func preflightHeaders(t *testing.T) map[string]any {
+	t.Helper()
+	options := contract.Paths.Find(specEndpoint).Options
+	if options == nil {
+		t.Fatalf("the spec declares no OPTIONS on %s", specEndpoint)
+	}
+	response := options.Responses.Status(http.StatusNoContent)
+	if response == nil {
+		t.Fatalf("the spec declares no %d preflight response", http.StatusNoContent)
+	}
+	required := make(map[string]any)
+	for name, header := range response.Value.Headers {
+		if header.Value.Required {
+			required[name] = header.Value.Schema.Value.Const
+		}
+	}
+	if len(required) == 0 {
+		t.Fatal("the preflight response requires no headers")
+	}
+	return required
+}
+
+func preflightOf(t *testing.T, origin string) *httptest.ResponseRecorder {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodOptions, serverPrefix+specEndpoint, nil)
+	request.Header.Set("Origin", origin)
+	request.Header.Set("Access-Control-Request-Method", http.MethodPost)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	return recorder
+}
+
+// The document describes one path. Everywhere else answers like an unserved
+// method does — a status and no body — so no response is prose the generated
+// client cannot read as the union.
+func TestUnknownPathsAnswerWithoutABody(t *testing.T) {
+	for _, path := range []string{
+		serverPrefix + "/calculation",
+		serverPrefix + "/calculations/1",
+		serverPrefix,
+		"/",
+	} {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader("{}"))
+		request.Header.Set("Content-Type", "application/json")
+		handler.ServeHTTP(recorder, request)
+
+		if recorder.Code != http.StatusNotFound {
+			t.Errorf("%s: status %d, want %d", path, recorder.Code, http.StatusNotFound)
+		}
+		if recorder.Body.Len() != 0 {
+			t.Errorf("%s: body %s, want none", path, recorder.Body)
+		}
+	}
+}
+
+// The spec declares one media type for the request body. Declaring another, or
+// none, is a boundary failure like any other — never a silently accepted body.
+func TestTheRequestMediaTypeIsRequired(t *testing.T) {
+	declared := mediaTypeOf(t)
+	for _, accepted := range []string{declared, declared + "; charset=utf-8"} {
+		if _, recorder := exchangeAs(t, accepted, encode(t, binaryRequest("add", "6", "3"))); recorder.Code != http.StatusOK {
+			t.Errorf("%q: status %d, want 200", accepted, recorder.Code)
+		}
+	}
+	for _, refused := range []string{"", "text/plain", "application/xml", "application/json-patch+json", "nonsense"} {
+		_, recorder := exchangeAs(t, refused, encode(t, binaryRequest("add", "6", "3")))
+		if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != "MALFORMED_INPUT" {
+			t.Errorf("%q: status %d, body %s", refused, recorder.Code, recorder.Body)
+		}
+	}
+}
+
+// A body too large to read is not a body that was read and found wanting. Both
+// are MALFORMED_INPUT, but the message may not claim the service saw a
+// calculation it never finished reading.
+func TestAnOversizedBodyIsRefusedOnItsOwnTerms(t *testing.T) {
+	oversized := `{"kind":"binary","operator":"add","left":"` + strings.Repeat("9", 70000) + `","right":"1"}`
+	request, recorder := exchangeOf(t, oversized)
+
+	if recorder.Code != http.StatusBadRequest || errorCode(t, recorder) != "MALFORMED_INPUT" {
+		t.Fatalf("status %d, body %s", recorder.Code, recorder.Body)
+	}
+	if err := conforms(t, request, recorder); err != nil {
+		t.Errorf("oversized body: %v\nbody: %s", err, recorder.Body)
+	}
+	message := errorMessage(t, recorder)
+	if strings.Contains(message, "is not a calculation") {
+		t.Errorf("message %q claims the body was read and rejected on its content", message)
+	}
+	if !strings.Contains(message, "65536") {
+		t.Errorf("message %q does not name the limit it enforced", message)
+	}
+
+	// One byte under the cap is read, and rejected on its content instead.
+	fits := `{"kind":"binary","operator":"add","left":"` + strings.Repeat("9", 60000) + `","right":"1"}`
+	if _, recorder := exchangeOf(t, fits); recorder.Code != http.StatusOK {
+		t.Errorf("a body within the cap: status %d, body %s", recorder.Code, recorder.Body)
 	}
 }
 
@@ -322,11 +562,32 @@ func FuzzHandler(f *testing.F) {
 
 func exchangeOf(t *testing.T, body string) (*http.Request, *httptest.ResponseRecorder) {
 	t.Helper()
+	return exchangeAs(t, mediaTypeOf(t), body)
+}
+
+func exchangeAs(t *testing.T, mediaType, body string) (*http.Request, *httptest.ResponseRecorder) {
+	t.Helper()
 	request := httptest.NewRequest(http.MethodPost, serverPrefix+specEndpoint, strings.NewReader(body))
-	request.Header.Set("Content-Type", "application/json")
+	if mediaType != "" {
+		request.Header.Set("Content-Type", mediaType)
+	}
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	return request, recorder
+}
+
+// mediaTypeOf is the one media type the document declares for the request body,
+// so the handler is held to the spec's choice rather than to a literal here.
+func mediaTypeOf(t *testing.T) string {
+	t.Helper()
+	content := route.Operation.RequestBody.Value.Content
+	if len(content) != 1 {
+		t.Fatalf("the spec declares %d request media types; this contract assumes one", len(content))
+	}
+	for mediaType := range content {
+		return mediaType
+	}
+	return ""
 }
 
 func schemaOf(t *testing.T, name string) *openapi3.Schema {
@@ -465,6 +726,19 @@ func errorCode(t *testing.T, recorder *httptest.ResponseRecorder) string {
 	return code
 }
 
+func errorMessage(t *testing.T, recorder *httptest.ResponseRecorder) string {
+	t.Helper()
+	failure, isObject := decode(t, recorder)["error"].(map[string]any)
+	if !isObject {
+		t.Fatalf("no error object in %s", recorder.Body)
+	}
+	message, isString := failure["message"].(string)
+	if !isString {
+		t.Fatalf("no error message in %s", recorder.Body)
+	}
+	return message
+}
+
 func capitalize(field string) string {
 	return strings.ToUpper(field[:1]) + field[1:]
 }
@@ -497,6 +771,52 @@ func (maybeDecimal) Generate(r *rand.Rand, _ int) reflect.Value {
 		garbage[i] = alphabet[r.Intn(len(alphabet))]
 	}
 	return reflect.ValueOf(maybeDecimal(garbage))
+}
+
+// requestBody generates a documented request, then perturbs it in one of the
+// ways a client gets a body wrong. Whether a candidate is valid is not decided
+// here — the document decides, and the property checks the boundary agrees.
+type requestBody map[string]any
+
+func (requestBody) Generate(r *rand.Rand, _ int) reflect.Value {
+	operators := []string{"add", "subtract", "multiply", "divide"}
+	body := map[string]any{
+		"kind":     "binary",
+		"operator": operators[r.Intn(len(operators))],
+		"left":     generateDecimal(r),
+		"right":    generateDecimal(r),
+	}
+	switch r.Intn(9) {
+	case 0: // left as generated — a request the document admits
+	case 1:
+		body["operator"] = randomWord(r)
+	case 2:
+		body["kind"] = randomWord(r)
+	case 3:
+		for field := range body { // map order is unspecified, so this drops an arbitrary one
+			delete(body, field)
+			break
+		}
+	case 4:
+		body[randomWord(r)] = "1"
+	case 5:
+		body["left"] = randomWord(r)
+	case 6:
+		body["right"] = r.Intn(1000) // a JSON number, which is not a decimal string
+	case 7:
+		body["left"] = nil
+	case 8:
+		body["right"] = generateDecimal(r) + "e5"
+	}
+	return reflect.ValueOf(requestBody(body))
+}
+
+func randomWord(r *rand.Rand) string {
+	word := make([]byte, 1+r.Intn(8))
+	for i := range word {
+		word[i] = byte('a' + r.Intn(26))
+	}
+	return string(word)
 }
 
 type unknownName string

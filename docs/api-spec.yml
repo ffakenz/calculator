@@ -8,6 +8,14 @@ info:
     (ADR 3) and returns a result-or-error union (ADRs 4–5). This document is the
     single source of truth for the HTTP contract; the frontend's TypeScript client
     is generated from it, never hand-written (ADR 7).
+
+    A path this document does not describe is answered with `404` and **no body**,
+    the same way an unserved method is answered with `405` and no body: no
+    calculation was attempted, so there is no union to report. The rule is stated
+    here rather than as an operation response because it belongs to no operation —
+    it is precisely what happens away from the one path below. What it guarantees
+    is that no response this service writes is a body the generated client cannot
+    read as the union.
 servers:
   - url: /api/v1
     description: Version 1, mounted under /api/v1.
@@ -23,7 +31,16 @@ paths:
           - MALFORMED_INPUT — the request never satisfied the contract → 400.
           - DIVISION_BY_ZERO — a valid request with a domain failure → 200.
         Decoding is strict: a missing field, an unknown field, an unknown `kind`, or
-        an unknown operator is rejected as MALFORMED_INPUT.
+        an unknown operator is rejected as MALFORMED_INPUT. So is a duplicate member,
+        and so is trailing content after the object.
+
+        The `application/json` media type below is **required, not advisory**: a
+        request that does not declare it is MALFORMED_INPUT, because the service will
+        not guess at the encoding of a body it is asked to parse exactly.
+
+        The body is read up to **65536 bytes**; beyond that it is MALFORMED_INPUT
+        naming the limit. The bound is on the body rather than on any one operand —
+        a calculation is four short strings, and a larger document is not one.
       requestBody:
         required: true
         content:
@@ -83,7 +100,45 @@ paths:
               required: true
               schema:
                 type: string
-                const: POST
+                const: 'OPTIONS, POST'
+    options:
+      operationId: preflight
+      summary: Cross-origin preflight for the calculation endpoint.
+      description: |
+        Answers the browser's preflight for a cross-origin `POST`. Carries no body,
+        for the same reason `405` does not: no calculation was attempted, so there
+        is no result-or-error union to report — the client is never handed a
+        response it cannot parse as the union.
+
+        The grant is issued only to the origin the service is configured with
+        (`ALLOWED_ORIGIN`); any other origin gets the same `204` without
+        `Access-Control-Allow-Origin`, and the browser blocks the call. Every
+        response the service writes carries `Vary: Origin`, granted or not.
+      responses:
+        '204':
+          description: |
+            Preflight answered. `Access-Control-Allow-Origin` is present only when the
+            request's `Origin` is the configured one.
+          headers:
+            Access-Control-Allow-Origin:
+              description: The echoed origin, present only when it is the configured one.
+              schema:
+                type: string
+            Access-Control-Allow-Methods:
+              required: true
+              schema:
+                type: string
+                const: 'OPTIONS, POST'
+            Access-Control-Allow-Headers:
+              required: true
+              schema:
+                type: string
+                const: Content-Type
+            Vary:
+              required: true
+              schema:
+                type: string
+                const: Origin
 components:
   schemas:
     Calculation:

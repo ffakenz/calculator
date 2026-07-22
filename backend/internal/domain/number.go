@@ -14,8 +14,13 @@ type Number struct {
 }
 
 // ParseDecimal is the only way raw input becomes a Number. The grammar gate
-// comes first: big.Rat also reads fractions, exponents and hex, none of which
-// the contract admits as an operand.
+// comes first, and the order is load-bearing twice over: big.Rat also reads
+// fractions, exponents and hex, none of which the contract admits as an
+// operand — and it reads them eagerly, so "1e1000000" is nine bytes that buy a
+// million-digit numerator. Matching first means an operand costs what its own
+// length says it costs. The parse cannot then fail, but it is still asked: a
+// total function does not assume, and the alternative is dereferencing the nil
+// big.Rat that a failure would return.
 func ParseDecimal(s string) (Number, bool) {
 	if !decimalGrammar.MatchString(s) {
 		return Number{}, false

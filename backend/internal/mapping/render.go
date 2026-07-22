@@ -29,12 +29,17 @@ type errorResponse struct {
 
 // status keys the status to the layer that failed: the boundary rejects a
 // request that never satisfied the contract, while a domain failure is a result
-// like any other and rides at 200.
+// like any other and rides at 200. A code with no case here is one this layer
+// was never taught to report — this service's fault, not the caller's, and the
+// status says so rather than passing it off as a result.
 func (r errorResponse) status() int {
-	if r.Error.Code == domain.MalformedInput {
+	switch r.Error.Code {
+	case domain.MalformedInput:
 		return http.StatusBadRequest
+	case domain.DivisionByZero:
+		return http.StatusOK
 	}
-	return http.StatusOK
+	return http.StatusInternalServerError
 }
 
 type errorBody struct {
