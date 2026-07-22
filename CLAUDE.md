@@ -14,11 +14,12 @@ order: **correctness, clarity, and maintainability — over extra features.**
 
 ## Status
 
-No source yet — `frontend/` and `backend/` exist but hold only `docs/`; there is
-no `package.json`, `go.mod`, `Makefile`, or `Dockerfile`. The architecture,
-however, is decided: 8 ADRs (`docs/adr/`), `docs/architecture.md`, the contract
+The **backend is built**: a Go module under `backend/` serving
+`POST /api/v1/calculations` through the four hexagonal layers, gated by a root
+`Makefile` (`make ci`). The **frontend is not** — `frontend/` still holds only
+`docs/`, and there is no `package.json` or `Dockerfile`. The architecture is
+decided: 8 ADRs (`docs/adr/`), `docs/architecture.md`, the contract
 `docs/api-spec.yml` (OpenAPI 3.1), and the prompt history (`docs/prompts/`).
-Build/run commands below are the target interface until scaffolding lands.
 
 ## Architecture decisions
 
@@ -35,14 +36,18 @@ is the contract.
 - `frontend/` — React + TypeScript SPA. A component tree with local UI state only
   (no shared store in v1); talks to the backend through the generated client.
 - `backend/` — Go microservice, **hexagonal**, dependencies pointing inward
-  (ADR 0008): **Handling** (the `net/http` boundary — routing and status, no
-  domain logic) → **Mapping** (wire↔domain: strict decode, parse strings →
-  `Number`, encode result-or-error → status) → **Service** (application core
-  behind an inbound port) → **Domain** (pure kernel: operation union, `Number`,
-  fold evaluator, typed errors). **Repository** is a reserved outbound port — no
-  v1 adapter, the calculator is stateless.
+  (ADR 0008), one package per layer under `internal/`: **Handling**
+  (`internal/handling` — the `net/http` boundary: routing and status, no domain
+  logic) → **Mapping** (`internal/mapping` — wire↔domain: strict decode, parse
+  strings → `Number`, encode result-or-error → status) → **Service**
+  (`internal/service` — application core behind an inbound port) → **Domain**
+  (`internal/domain` — pure kernel: operation union, `Number`, fold evaluator,
+  typed errors). `cmd/calculator` is the composition root. **Repository** is a
+  reserved outbound port and ships **no code** — v1 is stateless, nothing would
+  reference it, and ADR 0008 is its record until something does.
 - `docs/` — `product-spec.md`, `adr/`, `architecture.md`, `api-spec.yml`, `prompts/`.
-- Root — `README.md`; deployment/containerization topology is still open (ADR TBD).
+- Root — `README.md`, `Makefile` (`ci` gate, backend targets);
+  deployment/containerization topology is still open (ADR TBD).
 
 ## Scope
 
@@ -165,14 +170,31 @@ since the approved set is an ADR-level decision.
 
 ## Testing
 
-- Unit tests cover the arithmetic and validation logic on both layers, with a
-  coverage report (a spec deliverable). Backend: `go test ./... -cover` + `go vet`.
-  Frontend: Vitest + React Testing Library.
+- **A test earns its place by proving something.** Two kinds survive: algebraic
+  **properties** of the pure core, and **goldens binding `docs/api-spec.yml` to the
+  code**. A test that restates a struct, a config value, or a field tag is deleted
+  once green — it duplicates the code instead of constraining it.
+- **Properties** use the standard library's `testing/quick` (Go's QuickCheck) with
+  hand-written generators, plus fuzz targets for totality. They live beside the
+  pure core in `backend/internal/domain`: the field laws (commutativity,
+  associativity, identities, distributivity, `(a÷b)×b = a`), the operand grammar,
+  canonical lowest-terms rendering, and *evaluation is total and referentially
+  transparent, and its only failure is `DIVISION_BY_ZERO`*.
+- **Goldens** live in `backend/internal/handling` and read `docs/api-spec.yml` at
+  test runtime as the oracle — the operator/kind/error-code enums, the
+  `DecimalString`/`RationalString` patterns, the required key sets, the declared
+  methods, and every documented example replayed through the real handler. Editing
+  the spec without editing the code fails the build; that is the point.
+- Run backend tests with **`-count=1`** (what `make backend-test` does): the
+  goldens read a file outside the module, which Go's test cache does not track, so
+  a cached pass would hide spec drift.
+- Coverage is a spec deliverable: `make backend-cover`. Frontend: Vitest + React
+  Testing Library, once scaffolded.
 - Test-first is the **TDD** principle made concrete: outside-in from the API
-  boundary (backend) and UI behaviour (frontend), plus unit tests for the pure
+  boundary (backend) and UI behaviour (frontend), plus properties for the pure
   core. The domain evaluator and the `Number` smart constructor are the
   highest-value units.
-- The gate before a commit is build + lint + tests for whichever layer(s) changed.
+- The gate before a commit is `make ci` — build, `gofmt`, `go vet`, tests.
 
 ## Commits
 
@@ -193,17 +215,19 @@ since the approved set is an ADR-level decision.
 - Deliverables: this repo with frontend + backend code, the README above, unit
   tests with a coverage report, and optionally a Docker setup.
 
-## Build, test, run (intended)
+## Build, test, run
 
-Scaffolding is pending; these are the target commands.
-
-- Frontend (from `frontend/`): `npm install`, `npm run dev`, `npm run build`,
-  `npm test` (Vitest), `npm run lint`; regenerate the API client from
-  `docs/api-spec.yml` with `openapi-typescript` — never hand-edit it.
-- Backend (from `backend/`): `go run ./...`, `go build ./...`,
-  `go test ./... -cover`, `go vet ./...`.
-- No `Makefile` or `Dockerfile` yet; a root `Makefile` wrapping both layers (with
-  a `ci` gate) is worth adding once the toolchains exist.
+- From the root: `make ci` (build + `gofmt` + `go vet` + tests — the commit gate),
+  `make backend-cover` (coverage report), `make backend-run` (serves on `PORT`,
+  default 8080).
+- Backend, directly (from `backend/`): `go build ./...`, `go vet ./...`,
+  `go test -count=1 ./...`, `go run ./cmd/calculator`. Fuzz a target with
+  `go test ./internal/domain -run '^$' -fuzz FuzzParseDecimal -fuzztime 30s`
+  (same shape for `FuzzHandler` under `./internal/handling`).
+- Frontend (from `frontend/`, once scaffolded): `npm install`, `npm run dev`,
+  `npm run build`, `npm test` (Vitest), `npm run lint`; regenerate the API client
+  from `docs/api-spec.yml` with `openapi-typescript` — never hand-edit it.
+- No `Dockerfile` yet; the deployment topology is an open ADR.
 
 ## Tooling
 

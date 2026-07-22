@@ -42,10 +42,11 @@ result-or-error by invoking the evaluator. Pure orchestration — no I/O, no HTT
   or overflow can arise over the rationals (ADR 3).
 
 ### Repository — outbound port (reserved)
-No adapter in v1: the basic calculator is stateless, so nothing is stored. The port is
-the named seam for ADR 2's effect shell — an accumulator or history that folds
-operations over a stored value — and the core will depend on the interface, never a
-concrete store (ADR 8).
+No adapter *and no code* in v1: the basic calculator is stateless, so nothing is
+stored and nothing would reference the interface. This record is the seam — named for
+ADR 2's effect shell, an accumulator or history that folds operations over a stored
+value — and it becomes a Go interface in the commit that first needs one, with the
+core depending on it and never on a concrete store (ADR 8).
 
 ## Testing
 
@@ -54,6 +55,15 @@ The **API boundary is the primary test seam**: tests drive the endpoint outside-
 isolation — the domain and service without HTTP, the handler against a fake service, a
 future repository adapter against the port's contract. No test-only hooks reach
 production paths; the ports are the seams.
+
+What survives is what proves something, in two kinds. **Properties** (`testing/quick`,
+plus fuzz targets) state the pure core's laws over generated values: the field laws,
+the operand grammar, canonical lowest-terms rendering, and that evaluation is total
+and referentially transparent with `DIVISION_BY_ZERO` as its only failure. **Goldens**
+read [`docs/api-spec.yml`](../../docs/api-spec.yml) at test runtime and hold the
+boundary to it — enums, patterns, required key sets, the declared method, and every
+documented example replayed through the real handler. Between them, the arithmetic is
+proved by law and the wire by contract; nothing is asserted twice.
 
 Stack and dependency rationale: [backend overview](overview.md); the layering:
 [ADR 8](../../docs/adr/0008-hexagonal-architecture.md). The wire contract is
