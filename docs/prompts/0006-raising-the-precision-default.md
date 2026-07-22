@@ -22,3 +22,10 @@ to 2 — and refined the rule to at most N decimal places with trailing zeros tr
 `5` shows as `5`, not `5.000000000000`, while a non-terminating value like `1/3` fills
 the twelve places and marks the cut with `…`. Kept the decimal-places metric rather than
 switching to significant figures.
+
+### 2. Save the Session
+> ok now save this session into prompts/ following the convention
+
+Recorded the session as this entry, `0006`, mirroring the skeleton of
+[001](0001-adr-foundations.md)–[005](0005-folding-the-stacks-into-the-story.md), and
+committed it with a single-line `docs:` message.
