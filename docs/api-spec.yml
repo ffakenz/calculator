@@ -73,6 +73,17 @@ paths:
                   value:
                     ok: false
                     error: { code: MALFORMED_INPUT, message: left is not a decimal number }
+        '405':
+          description: |
+            The endpoint was reached with a method it does not serve. Carries an
+            `Allow` header and no body: no calculation was attempted, so there is
+            no result-or-error union to report.
+          headers:
+            Allow:
+              required: true
+              schema:
+                type: string
+                const: POST
 components:
   schemas:
     Calculation:
