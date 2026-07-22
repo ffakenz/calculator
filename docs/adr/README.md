@@ -24,3 +24,4 @@ why we keep these.
 - [6. Result Representation and Display Precision](0006-result-representation-and-display-precision.md)
 - [7. OpenAPI as the Contract Source; Generated TypeScript Client](0007-openapi-as-the-contract-source.md)
 - [8. Hexagonal Backend Architecture](0008-hexagonal-architecture.md)
+- [9. Schema Validation in the Contract Tests](0009-schema-validation-in-the-contract-tests.md)
