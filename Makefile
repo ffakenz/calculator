@@ -70,11 +70,16 @@ frontend-client: $(FRONTEND)/node_modules
 frontend-check: $(FRONTEND)/node_modules
 	cd $(FRONTEND) && npm run lint
 
-# fast-check is a property-testing tool and nothing more, so it must never reach what
-# ships. The built bundle is the check — the frontend's answer to backend-deps.
-frontend-deps: frontend-build
-	@! grep -rqi 'fast-check' $(FRONTEND)/dist/assets/ || \
-		{ echo "fast-check reached the shipped bundle; it is a test-only dependency"; exit 1; }
+# fast-check and the testing libraries are tools for proving things and nothing more,
+# so nothing that ships may reach them — the frontend's answer to backend-deps. There
+# are two ways in and both are closed here: a production module importing one directly,
+# or importing the test support that does. Grepping the built bundle would not do it:
+# minification erases the package names it would look for.
+frontend-deps: $(FRONTEND)/node_modules
+	@cd $(FRONTEND) && strays=$$(grep -rlE "from '(fast-check|vitest|@testing-library/)" src --include='*.ts' --include='*.tsx' | grep -v '\.test\.' || true); \
+		[ -z "$$strays" ] || { echo "production code reaches a test-only package:"; echo "$$strays"; exit 1; }
+	@cd $(FRONTEND) && strays=$$(grep -rlE "from '\.\./*[^']*test/" src --include='*.ts' --include='*.tsx' | grep -v '\.test\.' || true); \
+		[ -z "$$strays" ] || { echo "production code imports test support:"; echo "$$strays"; exit 1; }
 
 frontend-test: $(FRONTEND)/node_modules
 	cd $(FRONTEND) && npm test
