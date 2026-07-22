@@ -13,7 +13,10 @@ var calculationFields = [...]string{"kind", "operator", "left", "right"}
 
 // Decode is where raw input becomes a calculation. Not a struct: encoding/json
 // matches struct fields case-insensitively, so "LEFT" fills "left" and the
-// answer would depend on JSON key order, which carries no meaning.
+// answer would depend on JSON key order, which carries no meaning. Once
+// encoding/json/v2 is stable — it matches case-sensitively and rejects unknown
+// members — this becomes a struct and the key-set check goes away. v1 keeps its
+// loose matching for compatibility, so that is a migration, not an upgrade.
 func Decode(body io.Reader) (domain.Calculation, domain.Failure, bool) {
 	decoder := json.NewDecoder(body)
 
