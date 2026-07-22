@@ -59,14 +59,17 @@ isolation — the domain and service without HTTP, the handler against a fake se
 future repository adapter against the port's contract. No test-only hooks reach
 production paths; the ports are the seams.
 
-What survives is what proves something, in two kinds. **Properties** (`testing/quick`,
-plus fuzz targets) state the pure core's laws over generated values: the field laws,
-the operand grammar, canonical lowest-terms rendering, and that evaluation is total
-and referentially transparent with `DIVISION_BY_ZERO` as its only failure. **Goldens**
-read [`docs/api-spec.yml`](../../docs/api-spec.yml) at test runtime and hold the
-boundary to it — enums, patterns, required key sets, the declared method, and every
-documented example replayed through the real handler. Between them, the arithmetic is
-proved by law and the wire by contract; nothing is asserted twice.
+A test earns its place by proving something, in two kinds. **Properties**
+(`testing/quick`, plus fuzz targets) state the pure core's laws over generated
+values: the field laws, the operand grammar, canonical lowest-terms rendering, and
+that evaluation is total and referentially transparent with `DIVISION_BY_ZERO` as its
+only failure. **Contract tests** hold the boundary to
+[`docs/api-spec.yml`](../../docs/api-spec.yml), loaded at test runtime: every
+response is validated against the whole schema (ADR 9), and beside that sit the
+claims validation cannot express — that the boundary accepts exactly the inputs the
+spec admits, that both error codes are reachable, and the documented examples
+replayed through the real handler. Between them, the arithmetic is proved by law and
+the wire by contract; nothing is asserted twice.
 
 Stack and dependency rationale: [backend overview](overview.md); the layering:
 [ADR 8](../../docs/adr/0008-hexagonal-architecture.md). The wire contract is

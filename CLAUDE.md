@@ -161,8 +161,11 @@ Keep the footprint minimal: prefer the standard library and a small, well-
 understood toolset — fewer dependencies, fewer liabilities, less to prove correct.
 The approved set is fixed by decision record:
 
-- **Backend — Go standard library only:** `net/http`, `encoding/json`, `math/big`,
-  `testing` (with `testing/quick` for properties and `go test -fuzz`), `go vet`.
+- **Backend — Go standard library only in everything that ships:** `net/http`,
+  `encoding/json`, `math/big`, `testing` (with `testing/quick` for properties and
+  `go test -fuzz`), `go vet`. One **test-only** exception, `kin-openapi` for
+  contract schema validation (ADR 0009) — it must stay unreachable from any
+  non-test file; `go list -deps ./cmd/calculator` is the check.
 - **Frontend:** Vite, Vitest, React Testing Library, Tailwind CSS,
   `openapi-typescript`, `openapi-fetch`.
 
@@ -174,20 +177,23 @@ since the approved set is an ADR-level decision.
 
 ## Testing
 
-- **A test earns its place by proving something.** Two kinds survive: algebraic
-  **properties** of the pure core, and **goldens binding `docs/api-spec.yml` to the
-  code**. A test that restates a struct, a config value, or a field tag is deleted
-  once green — it duplicates the code instead of constraining it.
+- **A test earns its place by proving something.** Two kinds qualify: algebraic
+  **properties** of the pure core, and **contract tests binding `docs/api-spec.yml`
+  to the code**. A test that restates a struct, a config value, or a field tag does
+  not — it duplicates the code instead of constraining it.
 - **Properties** use the standard library's `testing/quick` (Go's QuickCheck) with
   hand-written generators, plus fuzz targets for totality. They live beside the
   pure core in `backend/internal/domain`: the field laws (commutativity,
   associativity, identities, distributivity, `(a÷b)×b = a`), the operand grammar,
   canonical lowest-terms rendering, and *evaluation is total and referentially
   transparent, and its only failure is `DIVISION_BY_ZERO`*.
-- **Goldens** live in `backend/internal/handling` and read `docs/api-spec.yml` at
-  test runtime as the oracle — the operator/kind/error-code enums, the
-  `DecimalString`/`RationalString` patterns, the required key sets, the declared
-  methods, and every documented example replayed through the real handler. Editing
+- **Contract tests** live in `backend/internal/handling` and hold the boundary to
+  `docs/api-spec.yml`, loaded at test runtime. Every response — including every
+  fuzz iteration — is **validated against the whole schema** with `kin-openapi`
+  (ADR 0009), so a constraint the document expresses is enforced whether or not a
+  test names it. Alongside it sit the claims validation cannot express: that the
+  boundary accepts *exactly* the inputs the spec admits, that both error codes are
+  reachable, and the documented examples replayed through the real handler. Editing
   the spec without editing the code fails the build; that is the point.
 - Run backend tests with **`-count=1`** (what `make backend-test` does): the
   goldens read a file outside the module, which Go's test cache does not track, so

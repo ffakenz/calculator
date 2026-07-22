@@ -9,7 +9,9 @@ results are rational numbers, not floats, so `0.1 + 0.2` is `3/10` and never
 
 ## Setup
 
-Requires **Go 1.21+**. No other dependencies — the backend is standard library only.
+Requires **Go 1.25+**. The served binary is standard library only; the single
+third-party dependency is test-only ([ADR 9](docs/adr/0009-schema-validation-in-the-contract-tests.md))
+and is what sets that floor.
 
 ```bash
 git clone <this repo> && cd calculator
@@ -133,7 +135,7 @@ design narrative is [`docs/architecture.md`](docs/architecture.md).
 ## Layout
 
 ```
-backend/          Go service — hexagonal, standard library only
+backend/          Go service — hexagonal; what ships is standard library only
   cmd/calculator    composition root
   internal/
     handling        net/http boundary: routing, status, response writing
@@ -154,14 +156,17 @@ identities, distributivity, `(a÷b)×b = a`, the operand grammar, canonical
 lowest-terms rendering, and that evaluation is total and referentially transparent
 with `DIVISION_BY_ZERO` as its only failure.
 
-**Goldens** (`backend/internal/handling`) read `docs/api-spec.yml` *at test runtime*
-and hold the boundary to it — the enums, the operand and result patterns, the
-required key sets, the declared method and media type, and every documented example
-replayed through the real handler. Editing the spec without editing the code fails
-the build; that is the point.
+**Contract tests** (`backend/internal/handling`) hold the boundary to
+`docs/api-spec.yml`, loaded *at test runtime*. Every response is validated against
+the whole schema with `kin-openapi` ([ADR 9](docs/adr/0009-schema-validation-in-the-contract-tests.md)),
+so a constraint the document expresses is enforced whether or not a test names it.
+Beside that sit the claims validation cannot express: that the boundary accepts
+exactly the inputs the spec admits, that both error codes are reachable, and the
+documented examples replayed through the real handler. Editing the spec without
+editing the code fails the build; that is the point.
 
-Two fuzz targets cover totality: no input panics, and every response is a well-shaped
-union.
+Two fuzz targets cover totality: no input panics, and every fuzzed response conforms
+to the schema.
 
 ```bash
 make backend-test     # go test -count=1 ./...
@@ -169,5 +174,5 @@ make backend-cover    # coverage report
 cd backend && go test ./internal/handling -run '^$' -fuzz FuzzHandler -fuzztime 30s
 ```
 
-`-count=1` is load-bearing: the goldens read a file outside the module, which Go's
-test cache does not track, so a cached pass would hide spec drift.
+`-count=1` is load-bearing: the contract tests read a file outside the module, which
+Go's test cache does not track, so a cached pass would hide spec drift.
