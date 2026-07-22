@@ -105,6 +105,28 @@ func TestRenderingIsInLowestTerms(t *testing.T) {
 	}
 }
 
+func FuzzParseDecimal(f *testing.F) {
+	for _, seed := range []string{"0", "0.1", "-3.5", "1/3", "1e5", "0x10", "", " 1", "1.", "٣"} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		n, ok := domain.ParseDecimal(s)
+		if !ok {
+			return
+		}
+		numerator, denominator, split := strings.Cut(n.String(), "/")
+		if !split {
+			if !isInteger(numerator) {
+				t.Fatalf("ParseDecimal(%q) rendered %q, not an integer", s, n.String())
+			}
+			return
+		}
+		if !coprime(numerator, denominator) || !greaterThanOne(denominator) {
+			t.Fatalf("ParseDecimal(%q) rendered %q, not in lowest terms", s, n.String())
+		}
+	})
+}
+
 func pad(d string) string {
 	digits := strings.TrimPrefix(d, "-")
 	padded := "0" + digits
