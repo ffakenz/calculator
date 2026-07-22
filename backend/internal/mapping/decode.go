@@ -11,11 +11,9 @@ const binaryKind = "binary"
 
 var calculationFields = [...]string{"kind", "operator", "left", "right"}
 
-// Decode is where raw input becomes a calculation. It reads the body as an exact
-// set of named strings rather than into a struct: encoding/json matches struct
-// fields case-insensitively, so "LEFT" would fill "left" and slip past
-// DisallowUnknownFields — accepted as a field it must reject, and answering with
-// an operand the request never named.
+// Decode is where raw input becomes a calculation. Not a struct: encoding/json
+// matches struct fields case-insensitively, so "LEFT" fills "left" and the
+// answer would depend on JSON key order, which carries no meaning.
 func Decode(body io.Reader) (domain.Calculation, domain.Failure, bool) {
 	decoder := json.NewDecoder(body)
 
@@ -32,7 +30,7 @@ func Decode(body io.Reader) (domain.Calculation, domain.Failure, bool) {
 		}
 	}
 	if len(fields) != len(calculationFields) {
-		return nil, malformed("a calculation carries no field beyond kind, operator, left and right"), false
+		return nil, malformed("a calculation carries no other field"), false
 	}
 	if fields["kind"] != binaryKind {
 		return nil, malformed("kind must be " + binaryKind), false
