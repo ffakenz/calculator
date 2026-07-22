@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted
+Accepted — the "inputs stay decimal strings" clause is replaced by
+[ADR 10](0010-every-result-is-a-valid-operand.md), so that a result can be chained
+back as an operand. The result representation and display precision below stand.
 
 ## Motivation
 

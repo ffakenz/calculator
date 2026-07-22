@@ -25,3 +25,4 @@ why we keep these.
 - [7. OpenAPI as the Contract Source; Generated TypeScript Client](0007-openapi-as-the-contract-source.md)
 - [8. Hexagonal Backend Architecture](0008-hexagonal-architecture.md)
 - [9. Schema Validation in the Contract Tests](0009-schema-validation-in-the-contract-tests.md)
+- [10. Every Result Is a Valid Operand](0010-every-result-is-a-valid-operand.md)

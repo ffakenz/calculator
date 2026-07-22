@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted
+Accepted — the wire decision's "decimal strings" clause is replaced by
+[ADR 10](0010-every-result-is-a-valid-operand.md), which widens operands to exact
+rationals. Everything else here stands.
 
 ## Motivation
 
