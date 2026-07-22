@@ -9,7 +9,7 @@ the top-level names the whole-application layers, each layer's detail moves into
 component doc — models `kind` as an enum, and records the backend's hexagonal shape.
 The prompts below are the user's, in order, each with a note on what it produced.
 
-**Outcome:** A new [ADR 10](../adr/0010-hexagonal-architecture.md) fixing a hexagonal
+**Outcome:** A new [ADR 8](../adr/0008-hexagonal-architecture.md) fixing a hexagonal
 backend — handling and mapping adapters, a service inbound port, the pure domain, and a
 reserved repository outbound port. The OpenAPI `kind` became an `enum`; the top-level
 architecture gained the application layers and a key-decisions map; the backend
@@ -44,6 +44,6 @@ Kept the two error codes as strings — the code is already the contract
 self-describing names need no numbers. Framed the layering as full hexagonal — ports
 and adapters — with the repository as an outbound port reserved for the state
 [ADR 2](../adr/0002-single-operation-as-the-calculation-unit.md) anticipates, unbuilt
-in v1. Wrote [ADR 10](../adr/0010-hexagonal-architecture.md), reworked the top-level
+in v1. Wrote [ADR 8](../adr/0008-hexagonal-architecture.md), reworked the top-level
 architecture around the layers with a key-decisions map, detailed them in the backend
 doc, switched the spec's `kind` to an enum, and recorded this session.
