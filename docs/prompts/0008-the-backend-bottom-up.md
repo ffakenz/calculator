@@ -1,6 +1,6 @@
 # Prompt History 008 — The Backend, Bottom-Up
 
-Date: 2026-07-21
+Date: 2026-07-21 – 22
 
 Eight ADRs, a design narrative and an OpenAPI contract described a Go service that
 nobody had written. This session wrote it — `backend/` from empty module to a
@@ -59,9 +59,10 @@ Writing properties first pushed decisions the code would not otherwise have made
 `Number` wraps `big.Rat` **by value**, so its zero value is a valid zero and nothing
 is nilable. `Operator` and `Calculation` are **sealed interfaces** — unexported
 methods, constructor-only access — so the fold dispatches exhaustively with no
-`default` branch and no `panic`. A missing request field needs no pointer: it decodes
-to `""`, which no smart constructor accepts, so absent and malformed operands leave by
-the same door. And after the first green, the response union's marker method was
+`default` branch and no `panic`. A missing request field needed no pointer: it decoded
+to `""`, which no smart constructor accepts, so absent and malformed operands left by
+the same door — elegant, and *wrong for a reason that took a review to see* (§4). And
+after the first green, the response union's marker method was
 replaced by `status()`, which deleted a free function and turned two inert methods
 into the thing that carries [ADR 5](../adr/0005-calculation-over-http.md)'s
 layer-keyed status.
@@ -105,3 +106,40 @@ no method may use an operand as an arithmetic destination; the nil-interface haz
 the sealed unions is unavoidable in Go and held off by constructor-only access; and
 `ParseDecimal`'s `SetString` check is unreachable but kept, since ignoring the flag
 would risk a nil dereference.
+
+### 5. The README, and a mechanism the docs still named
+
+The review's last finding was an absence: `CLAUDE.md` had been edited to claim
+`Root — README.md, Makefile`, but no README existed. The first source and a `make ci`
+gate had landed with nothing telling a human how to run them. Wrote it — setup, both
+layers' run commands, the four API examples with their exact responses, the two-code
+error table, and a design-rationale table pointing at each ADR — then verified every
+example against a running server before committing, since a README that lies is worse
+than none.
+
+Fixing the blocker also falsified three documents. `CLAUDE.md`, the
+[backend overview](../../backend/docs/overview.md) and the
+[backend architecture](../../backend/docs/architecture.md) all named
+`DisallowUnknownFields` as *the* strict-decode mechanism — the one the review had just
+proved insufficient. They now describe the exact-key-set decode and say why the
+obvious approach fails, so the next person does not reintroduce it. `CLAUDE.md`'s
+"errors as types" principle changed too: it had prescribed Go's `error` interface,
+which is what allowed the guessing fallback, and now prescribes the concrete failure
+type beside a comma-ok discriminant.
+
+### 6. What `make backend-run` does
+> what does: make backend-run?
+
+`cd backend && go run ./cmd/calculator` — foreground, compiled fresh each time, no
+artifact left behind. It serves on `$PORT` (default 8080), and because it does not
+depend on `backend-build`, it skips the gate; `make ci && make backend-run` is the
+combination worth knowing.
+
+### 7. Save the session
+> ok save the session in docs/prompts/
+
+Recorded the session as this entry, `0008`, following
+[007](0007-aligning-claude-md-to-the-calculator.md)'s skeleton. Correcting §3 in the
+process: it had described the pointer-free missing-field trick as a standing design
+choice, which the review had since overturned — the record now marks it as superseded
+rather than leaving a falsehood in the history.
