@@ -10,7 +10,10 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],
-      exclude: ['src/api/schema.d.ts', 'src/main.tsx'],
+      // The generated client, and the composition root that only reads the
+      // environment and wires the parts together — neither holds behaviour a test
+      // could prove without restating it.
+      exclude: ['src/api/schema.d.ts', 'src/main.tsx', 'src/App.tsx', 'src/config.ts'],
     },
   },
 })

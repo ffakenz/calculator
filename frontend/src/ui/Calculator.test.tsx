@@ -62,6 +62,15 @@ describe('the calculator', () => {
     expect(it.value()).toBe('382.8')
   })
 
+  it('repeats the last operation when equals is pressed again', async () => {
+    const it = calculator()
+    await it.press('2', 'add', '3', 'equals')
+    expect(it.value()).toBe('5')
+
+    await it.press('equals')
+    expect(it.value()).toBe('8')
+  })
+
   it('reports a division by zero and recovers on clear', async () => {
     const it = calculator()
     await it.press('1', 'divide', '0', 'equals')

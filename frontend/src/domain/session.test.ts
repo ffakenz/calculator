@@ -4,6 +4,7 @@ import fc from 'fast-check'
 import { applyOutcome, current, initial, reduce, type Session } from './session'
 import { parseRational, toExact } from './rational'
 import type { Digit, Key, Operator } from './key'
+import type { Outcome } from './outcome'
 import type { components } from '../api/schema'
 import { enumOf, patternOf } from '../../test/contract'
 import { arithmetic, evaluateExactly } from '../../test/backend'
@@ -141,18 +142,22 @@ describe('the session as a fold over keypresses', () => {
     )
   })
 
-  it('repeats the last operation when equals is pressed again', () => {
-    const run = fold([...typed('2'), { press: 'operator', operator: 'add' }, ...typed('3'), { press: 'equals' }])
-    expect(current(run.session)).toBe('5')
-    expect(current(press(run, { press: 'equals' }).session)).toBe('8')
-  })
-
-  it('holds a failure until it is cleared', () => {
-    const failed = fold([...typed('1'), { press: 'operator', operator: 'divide' }, ...typed('0'), { press: 'equals' }])
-    expect(failed.session.status).toMatchObject({ status: 'failed', error: { code: 'DIVISION_BY_ZERO' } })
-
-    const ignored = press(failed, { press: 'digit', digit: '7' })
-    expect(ignored.session).toEqual(failed.session)
-    expect(press(failed, { press: 'clear' }).session).toEqual(initial)
+  // Nothing orders a keypress against a request already in flight, so an answer can
+  // land on a session that has moved on — after an AC, or after a second request.
+  it('ignores an answer the session is no longer waiting for', () => {
+    fc.assert(
+      fc.property(
+        fc.array(keys, { maxLength: 40 }),
+        fc.oneof(
+          fc.constant<Outcome>({ ok: true, result: '99' }),
+          fc.constant<Outcome>({ ok: false, error: { code: 'UNREACHABLE', message: 'gone' } }),
+        ),
+        (pressed, late) => {
+          const settled = fold(pressed).session
+          fc.pre(settled.status.status !== 'awaiting')
+          expect(applyOutcome(settled, late)).toEqual(settled)
+        },
+      ),
+    )
   })
 })

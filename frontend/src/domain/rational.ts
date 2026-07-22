@@ -55,11 +55,11 @@ export const toDecimal = ({ numerator, denominator }: Rational, places: number):
   return `${sign}${magnitude / denominator}${fraction}${marker}`
 }
 
+// The grammar's denominator is at least 1, so the divisor is too — gcd(n, d) is d
+// itself when n is zero, and never zero otherwise.
 const ratio = (numerator: bigint, denominator: bigint): Rational => {
   const divisor = greatestCommonDivisor(numerator < 0n ? -numerator : numerator, denominator)
-  return divisor === 0n
-    ? { numerator: 0n, denominator: 1n }
-    : { numerator: numerator / divisor, denominator: denominator / divisor }
+  return { numerator: numerator / divisor, denominator: denominator / divisor }
 }
 
 const greatestCommonDivisor = (a: bigint, b: bigint): bigint => (b === 0n ? a : greatestCommonDivisor(b, a % b))

@@ -75,6 +75,21 @@ describe('the literal being typed', () => {
     )
   })
 
+  it('stops growing once it fills the display', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom<Digit[]>('1', '2', '3', '4', '5', '6', '7', '8', '9'), {
+          minLength: 20,
+          maxLength: 40,
+        }),
+        (pressed) => {
+          const full = pressed.reduce(digit, blank)
+          expect(digit(full, '7')).toEqual(full)
+        },
+      ),
+    )
+  })
+
   it('toggles the sign back and forth', () => {
     fc.assert(
       fc.property(typing, (entry) => {
