@@ -19,7 +19,10 @@ and goldens that read [`api-spec.yml`](../api-spec.yml) *at test runtime* as the
 oracle. 98.9% statement coverage; `make ci` is the gate. Three drift experiments
 confirmed the goldens are live: changing an enum, a pattern, or a documented example
 in the spec each broke the build. A review round then caught a real defect the
-property suite had missed, and the [README](../../README.md) landed with it.
+property suite had missed, and the [README](../../README.md) landed with it. The
+session closed by replacing the hand-written spec reader with schema validation
+([ADR 9](../adr/0009-schema-validation-in-the-contract-tests.md)), so the contract is
+enforced whole rather than constraint by constraint.
 
 ---
 
@@ -143,3 +146,63 @@ Recorded the session as this entry, `0008`, following
 process: it had described the pointer-free missing-field trick as a standing design
 choice, which the review had since overturned — the record now marks it as superseded
 rather than leaving a falsehood in the history.
+
+### 8. Is there a library for this?
+> what is backend/internal/handling/spec_test.go suppose to do? [...] isn't there a
+> library to parse openapi.yml? [...] which ones are the industry standard. also note
+> i would like to add swagger to backend http server
+
+Three questions, and the third turned out to conflict with an ADR. **swaggo/swag is
+code-first** — annotations in Go comments *generate* the spec — which is the exact
+inverse of [ADR 7](../adr/0007-openapi-as-the-contract-source.md), and it emits
+Swagger 2.0 besides. **go-swagger** is OpenAPI 2.0 only and will not support v3;
+our contract is 3.1, so it was disqualified before the direction question arose.
+Only **kin-openapi** parses 3.1 and consumes rather than generates.
+
+Swagger UI was dropped at the user's call. Investigating it did surface a
+constraint worth keeping: `go:embed` cannot use `..`, verified by compiling
+`//go:embed ../../../docs/api-spec.yml` and getting *"invalid pattern syntax"* — so
+the module cannot embed the contract where it lives.
+
+### 9. Schema validation instead of enumeration
+> [decision] adopt kin-openapi (test-only)
+
+Spiked before committing, which paid off twice. **v0.128.0 cannot parse this
+document** — it rejects OpenAPI 3.1's schema-level `examples` as *"extra sibling
+fields"* — so the version that works forces the module's Go floor from 1.21 to 1.25,
+a cost recorded in [ADR 9](../adr/0009-schema-validation-in-the-contract-tests.md)
+rather than discovered later. And driving `openapi3filter` through
+`routers/gorillamux` would have pulled a router into a service that deliberately has
+none; building the `routers.Route` directly from the parsed document avoids it.
+
+The suite lost 152 lines and gained reach: every response, including every fuzz
+iteration, is now checked against the whole schema instead of the constraints a test
+happened to name. Three mutations confirmed it bites — a decimal result, an extra
+response key, and a renamed operator each failed, the last because `doc.Validate`
+caught the document contradicting its own example before any handler ran.
+
+### 10. ADRs record reality, not archaeology
+> why do u mention first impl in adr 9? we should define adrs to reflect reality not
+> past decisions made unless past decisions affected are formers adrs superseeded by
+> this one
+> can we make sure this is no present in any former adr / doc
+
+ADR 9's motivation had narrated the hand-written spec reader it replaced — code that
+was never an ADR, so nothing was being superseded and the history did not belong in
+the record. Rewrote it around the standing forces instead: enforcing ADR 7 means
+either enumerating the schema's constraints or validating against them, and
+validation cannot be built from the standard library.
+
+Audited every ADR and doc for the same pattern. ADRs 1–8 were clean — their
+backward references are all ADR-to-ADR, which is the permitted kind. Three docs were
+not: `backend/docs/architecture.md` and `CLAUDE.md` both framed the test suite as
+what *survives*, implying a pruning that a reader has no way to see, and the same
+passages still described enumeration after the code had moved to validation.
+
+### 11. Index the new record
+> i think we missing to mention adr 9 in root README
+
+It was in the README's prose twice but absent from its **Design decisions** table,
+and the same gap existed in `docs/architecture.md`'s key-decisions table. Both fixed,
+then all nine checked across the three indexes: 2–9 appear in each, and 1 stays only
+in the ADR index, being the meta-record rather than a design decision.
