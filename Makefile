@@ -8,10 +8,10 @@ export GOEXPERIMENT := jsonv2
 IMAGE := calculator-backend
 PORT ?= 8080
 
-.PHONY: ci backend-build backend-fmt backend-vet backend-test backend-cover backend-run \
-        backend-image backend-image-run
+.PHONY: ci backend-build backend-fmt backend-vet backend-deps backend-test backend-cover \
+        backend-run backend-image backend-image-run
 
-ci: backend-build backend-fmt backend-vet backend-test
+ci: backend-build backend-fmt backend-vet backend-deps backend-test
 
 backend-build:
 	cd $(BACKEND) && go build ./...
@@ -21,6 +21,14 @@ backend-fmt:
 
 backend-vet:
 	cd $(BACKEND) && go vet ./...
+
+# ADR 9 admits kin-openapi as a test-only dependency, on the condition that
+# nothing it ships links against. This is that condition, checked: an import
+# path whose first element carries a dot is somebody's domain, and the only one
+# allowed in the served binary is this module's own.
+backend-deps:
+	@cd $(BACKEND) && strays=$$(go list -deps ./cmd/calculator | grep -E '^[^/]*\.' | grep -v '^github.com/ffakenz/calculator/backend' || true); \
+	[ -z "$$strays" ] || { echo "the served binary links a non-standard-library dependency:"; echo "$$strays"; exit 1; }
 
 # -count=1 is load-bearing: the contract tests read docs/api-spec.yml, which the
 # test cache does not track, so a cached pass would hide spec drift.

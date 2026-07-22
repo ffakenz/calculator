@@ -1,0 +1,21 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+
+      # The same gate a commit passes locally: build, gofmt, vet, the test-only
+      # dependency check, and the tests. GOEXPERIMENT=jsonv2 comes from the Makefile.
+      - run: make ci
+
+      - run: make backend-cover
