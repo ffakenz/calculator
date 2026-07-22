@@ -21,8 +21,9 @@ false.
   a human types a decimal, the service returns an exact rational, and the two
   grammars differ on purpose.
 - **Display precision is the frontend's**, per ADR 3 — and now settled. The client
-  renders the exact rational to a fixed number of **decimal places**, read from an
-  environment variable (`VITE_DISPLAY_DECIMALS`), **default 2**. When the exact value
+  renders the exact rational to at most a set number of **decimal places** (trailing
+  zeros trimmed), read from an environment variable (`VITE_DISPLAY_DECIMALS`),
+  **default 12**. When the exact value
   carries nonzero digits past that place, the client appends `…` to mark the
   truncation — every shown digit is an exact prefix, never a rounded lie. The exact
   fraction stays available (e.g. on toggle).

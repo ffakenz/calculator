@@ -11,7 +11,7 @@ against the same shapes the backend enforces.
 | Input / editor | Enter `left`, `right`, and the operator; hold them as the draft calculation. |
 | Advisory validation | Mirror the contract client-side — well-formed decimal operands, a known operator — for instant feedback. Non-authoritative; the backend re-checks (ADR 5). |
 | Generated API client | `openapi-typescript` types with an `openapi-fetch` call; the only thing that talks to the backend (ADR 7). |
-| Result display | Render the exact rational to `VITE_DISPLAY_DECIMALS` places (default 2) with a `…` marker when it continues, and the exact fraction on toggle (ADR 6). |
+| Result display | Render the exact rational to `VITE_DISPLAY_DECIMALS` places (default 12, trailing zeros trimmed) with a `…` marker when it continues, and the exact fraction on toggle (ADR 6). |
 | State | Local UI state — the draft calculation, the last response, request-in-flight. No shared store for one view. |
 
 Advisory validation and the backend's strict decode read **one source** — the

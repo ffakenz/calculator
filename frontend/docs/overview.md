@@ -13,7 +13,7 @@ result. Client-side validation is UX; the backend is the authority.
 | Styling | Tailwind CSS |
 | API client | Generated from the OpenAPI spec — `openapi-typescript` + `openapi-fetch` (ADR 7) |
 | Tests | Vitest + React Testing Library; coverage via Vitest |
-| Display precision | `VITE_DISPLAY_DECIMALS` decimal places, default 2 (ADR 6) |
+| Display precision | `VITE_DISPLAY_DECIMALS` decimal places, default 12 (ADR 6) |
 
 **A small, modern toolchain.** React + TypeScript (`strict`) is the spec's mandate,
 held to the letter — no non-null assertions, exhaustive unions with a `never` default
