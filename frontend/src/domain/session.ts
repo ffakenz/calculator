@@ -8,14 +8,24 @@ import type { components } from '../api/schema'
 type Calculation = components['schemas']['BinaryOperation']
 
 /**
- * What the display is holding: the untouched zero the calculator starts on, a literal
- * being typed, or a value the endpoint answered with. `fresh` is distinct from a
- * computed zero because the first operator is only allowed to be a minus.
+ * What the display is holding, and — the load-bearing part — whether it counts as an
+ * operand for the operation waiting on one.
+ *
+ * `fresh` is the untouched zero the calculator starts on; it is distinct from a
+ * computed zero because a sign flip there is an edit that produces −0 to type onto,
+ * where on an answered value it would be a subtraction. `typing` is a literal being
+ * edited. The two value cases both show a number the endpoint sent,
+ * and differ in what the *next* operator should do with it: a `held` value is the left
+ * operand already committed to the pending operation, so an operator there has nothing
+ * to confirm and replaces the operator instead; an `answered` value — what a percent or
+ * a sign flip produces — is the right operand, so an operator there must confirm with
+ * it rather than drop it.
  */
 export type Showing =
   | { readonly showing: 'fresh' }
   | { readonly showing: 'typing'; readonly entry: Entry }
-  | { readonly showing: 'value'; readonly value: string }
+  | { readonly showing: 'held'; readonly value: string }
+  | { readonly showing: 'answered'; readonly value: string }
 
 /** What a result is wanted for — decided when the calculation is sent, applied when it lands. */
 type Awaiting =
@@ -70,10 +80,15 @@ export const current = (session: Session): string => {
       return '0'
     case 'typing':
       return entry.operand(session.display.entry)
-    case 'value':
+    case 'held':
+    case 'answered':
       return session.display.value
   }
 }
+
+/** Whether what is showing is an operand the pending operation can be confirmed with. */
+const isOperand = (display: Showing): boolean =>
+  display.showing === 'typing' || display.showing === 'answered'
 
 export const reduce = (session: Session, key: Key): Step => {
   // AC always answers, so a request that never comes back cannot strand the keypad.
@@ -90,11 +105,7 @@ export const reduce = (session: Session, key: Key): Step => {
     case 'negate':
       return negate(session)
     case 'backspace':
-      return quiet(
-        session.display.showing === 'typing'
-          ? { ...session, display: typing(session.display.entry, entry.backspace) }
-          : session,
-      )
+      return erase(session)
     case 'operator':
       return operate(session, key.operator)
     case 'equals':
@@ -108,15 +119,23 @@ export const applyOutcome = (session: Session, outcome: Outcome): Session => {
   if (session.status.status !== 'awaiting') return session
   if (!outcome.ok) return { ...session, status: { status: 'failed', error: outcome.error } }
 
-  const display = { showing: 'value', value: outcome.result } as const
-  const settled = { ...session, display, status: { status: 'idle' } as const }
+  const idle = { ...session, status: { status: 'idle' } as const }
   switch (session.status.awaiting.then) {
+    // The answer becomes the left operand of the operator that confirmed it, so the
+    // display and `pending.left` are two names for one number and an operator pressed
+    // now has nothing to confirm.
     case 'hold':
-      return { ...settled, pending: some({ left: outcome.result, operator: session.status.awaiting.operator }) }
+      return {
+        ...idle,
+        display: { showing: 'held', value: outcome.result },
+        pending: some({ left: outcome.result, operator: session.status.awaiting.operator }),
+      }
     case 'settle':
-      return { ...settled, pending: none }
+      return { ...idle, display: { showing: 'answered', value: outcome.result }, pending: none }
+    // A percent or a sign flip leaves the pending operation alone and replaces what is
+    // showing, which makes the answer that operation's right operand.
     case 'substitute':
-      return settled
+      return { ...idle, display: { showing: 'answered', value: outcome.result } }
   }
 }
 
@@ -127,14 +146,13 @@ export const applyOutcome = (session: Session, outcome: Outcome): Session => {
  * instead — which is why the same operator twice, or two in a row, is one operator.
  */
 const operate = (session: Session, operator: Operator): Step => {
-  if (session.display.showing === 'typing' && session.pending.some) {
+  if (session.pending.some && isOperand(session.display)) {
     const { left, operator: pendingOperator } = session.pending.value
     return send(session, calculation(pendingOperator, left, current(session)), { then: 'hold', operator })
   }
   if (session.pending.some) return quiet({ ...session, pending: some({ ...session.pending.value, operator }) })
-  // Nothing has been entered yet, so the leading operand is zero — and the only
-  // operator that means anything against it is the one that makes a number negative.
-  if (session.display.showing === 'fresh' && operator !== 'subtract') return quiet(session)
+  // Nothing is pending, so whatever is showing becomes the left operand — the starting
+  // zero included. That is where a leading minus gets its meaning: 0 − n is −n.
   return quiet({ ...session, display: held(session), pending: some({ left: current(session), operator }) })
 }
 
@@ -159,13 +177,35 @@ const settle = (session: Session): Step => {
 }
 
 /**
+ * Delete takes one step back, whatever the last step was. Inside a literal that is one
+ * character, and emptying it reaches zero. Pressing on from there keeps unwinding the
+ * calculation being built rather than doing nothing: the operator goes first, leaving
+ * the left operand showing, and the operand goes next, which is the beginning again.
+ */
+const erase = (session: Session): Step => {
+  if (session.display.showing === 'typing' && !entry.isBlank(session.display.entry)) {
+    return quiet({ ...session, display: typing(session.display.entry, entry.backspace) })
+  }
+  if (session.pending.some) {
+    return quiet({
+      ...session,
+      display: { showing: 'answered', value: session.pending.value.left },
+      pending: none,
+      // Unwinding past an operator is not the place to remember one for equals to replay.
+      repeat: none,
+    })
+  }
+  return quiet(initial)
+}
+
+/**
  * While a literal is being typed the sign is part of it, so flipping it is an edit —
  * it has to be, or the digits after it could not be typed. Once a value has been
  * answered there is nothing left to edit, and negating it is arithmetic like any
  * other: the endpoint is asked.
  */
 const negate = (session: Session): Step => {
-  if (session.display.showing === 'value') {
+  if (session.display.showing === 'held' || session.display.showing === 'answered') {
     return send(session, calculation('subtract', '0', session.display.value), { then: 'substitute' })
   }
   return quiet({ ...session, display: typing(editable(session), entry.negate) })
@@ -176,7 +216,14 @@ const send = (session: Session, calculation: Calculation, awaiting: Awaiting): S
   command: { run: 'evaluate', calculation },
 })
 
-const quiet = (session: Session): Step => ({ session, command: { run: 'none' } })
+/**
+ * One value, shared. The edge watches the command for changes, so allocating a fresh
+ * "nothing to do" on every keypress would restart it — and cancel whatever it had in
+ * flight. Identity changing must mean a new calculation was issued.
+ */
+export const NOTHING: Command = { run: 'none' }
+
+const quiet = (session: Session): Step => ({ session, command: NOTHING })
 
 const calculation = (operator: Operator, left: string, right: string): Calculation => ({
   kind: 'binary',
@@ -192,4 +239,4 @@ const editable = (session: Session): Entry =>
 const typing = (from: Entry, edit: (e: Entry) => Entry): Showing => ({ showing: 'typing', entry: edit(from) })
 
 /** Committing an operator freezes what was typed, so the display stops being editable. */
-const held = (session: Session): Showing => ({ showing: 'value', value: current(session) })
+const held = (session: Session): Showing => ({ showing: 'held', value: current(session) })

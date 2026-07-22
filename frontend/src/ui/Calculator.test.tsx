@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 
 import { Calculator } from './Calculator'
 import { exactCalculator, unreachableCalculator } from '../../test/backend'
 import type { Calculator as Port } from '../api/calculator'
+import type { Outcome } from '../domain/outcome'
 
 const calculator = (port: Port = exactCalculator) => {
   const user = userEvent.setup()
@@ -12,6 +13,9 @@ const calculator = (port: Port = exactCalculator) => {
   return {
     press: async (...labels: readonly string[]) => {
       for (const label of labels) await user.click(screen.getByRole('button', { name: label }))
+    },
+    type: async (keystrokes: string) => {
+      for (const keystroke of keystrokes) await user.keyboard(keystroke)
     },
     value: () => screen.getByLabelText('value').textContent,
     expression: () => screen.getByLabelText('expression').textContent,
@@ -81,6 +85,41 @@ describe('the calculator', () => {
     expect(it.value()).toBe('0')
   })
 
+  it('does not lose an answer in flight to a key pressed while it waits', async () => {
+    const answers: ((outcome: Outcome) => void)[] = []
+    const deferred: Port = () => new Promise((resolve) => answers.push(resolve))
+    const it = calculator(deferred)
+
+    await it.press('1', 'add', '2', 'equals')
+    await it.type('9')
+    await it.press('5')
+
+    const answer = answers[0]
+    expect(answer).toBeDefined()
+    if (answer === undefined) return
+    await act(async () => {
+      answer({ ok: true, result: '3' })
+    })
+    expect(it.value()).toBe('3')
+  })
+
+  it('can always be cleared, even from a request that never comes back', async () => {
+    let hung = false
+    const hangsOnce: Port = (calculation) => {
+      if (hung) return exactCalculator(calculation)
+      hung = true
+      return new Promise(() => {})
+    }
+    const it = calculator(hangsOnce)
+    await it.press('1', 'add', '2', 'equals')
+
+    await it.press('clear')
+    expect(it.value()).toBe('0')
+
+    await it.press('7', 'add', '1', 'equals')
+    expect(it.value()).toBe('8')
+  })
+
   it('reports a backend it cannot reach', async () => {
     const it = calculator(unreachableCalculator)
     await it.press('1', 'add', '2', 'equals')
@@ -93,9 +132,32 @@ describe('the calculator', () => {
     expect(it.value()).toBe('16')
   })
 
-  it('deletes back to zero', async () => {
+  it('deletes back to zero, then out of the calculation being built', async () => {
     const it = calculator()
-    await it.press('5', '2', 'backspace', 'backspace')
+    await it.press('1', '2', 'add', '3', '4')
+    await it.press('backspace', 'backspace')
+    expect(it.value()).toBe('0')
+
+    await it.press('backspace')
+    expect(it.value()).toBe('12')
+    expect(it.expression()).toBe('')
+
+    await it.press('backspace')
+    expect(it.value()).toBe('0')
+  })
+
+  it('is driven from the keyboard too', async () => {
+    const it = calculator()
+    await it.type('12+3')
+    expect(it.expression()).toBe('12 + 3')
+
+    await it.type('=')
+    expect(it.value()).toBe('15')
+
+    await it.type('*4=')
+    expect(it.value()).toBe('60')
+
+    await it.type('c')
     expect(it.value()).toBe('0')
   })
 

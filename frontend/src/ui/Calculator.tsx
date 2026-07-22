@@ -1,10 +1,11 @@
-import { useEffect, useReducer, useState } from 'react'
+import { useCallback, useEffect, useReducer, useState } from 'react'
 
-import { applyOutcome, initial, reduce, type Step } from '../domain/session'
+import { applyOutcome, initial, NOTHING, reduce, type Step } from '../domain/session'
 import type { Key } from '../domain/key'
 import type { Outcome } from '../domain/outcome'
 import type { Calculator as Port } from '../api/calculator'
 import { Display } from './Display'
+import { fromKeystroke } from './keyboard'
 import { Keypad } from './Keypad'
 
 type Action = { readonly key: Key } | { readonly outcome: Outcome }
@@ -13,10 +14,15 @@ type Action = { readonly key: Key } | { readonly outcome: Outcome }
  * The whole of the calculator's behaviour is the domain fold; the only thing this
  * adds is folding an answer back in when one arrives.
  */
-const step = (state: Step, action: Action): Step =>
-  'key' in action
-    ? reduce(state.session, action.key)
-    : { session: applyOutcome(state.session, action.outcome), command: { run: 'none' } }
+const step = (state: Step, action: Action): Step => {
+  if (!('key' in action)) return { session: applyOutcome(state.session, action.outcome), command: NOTHING }
+
+  const next = reduce(state.session, action.key)
+  // A key the fold ignored has to leave the state alone entirely, command included.
+  // The edge watches the command and abandons what it was running when it changes, so
+  // letting an ignored key swap `evaluate` for `none` would drop the answer in flight.
+  return next.session === state.session && next.command.run === 'none' ? state : next
+}
 
 type Props = Readonly<{ calculate: Port; decimals: number }>
 
@@ -36,10 +42,23 @@ export const Calculator = ({ calculate, decimals }: Props) => {
     }
   }, [command, calculate])
 
-  const press = (key: Key) => {
+  const press = useCallback((key: Key) => {
     setExact(false)
     dispatch({ key })
-  }
+  }, [])
+
+  // The keyboard is a second keypad, reaching the same alphabet. Anything it claims is
+  // the calculator's, so the browser does not also act on it — Enter and `/` especially.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      const key = fromKeystroke(event)
+      if (!key.some) return
+      event.preventDefault()
+      press(key.value)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [press])
 
   return (
     <section

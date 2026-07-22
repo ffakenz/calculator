@@ -16,7 +16,9 @@ export const Keypad = ({ onPress, disabled }: Props) => (
         key={pad.label}
         type="button"
         aria-label={pad.label}
-        disabled={disabled}
+        // Clear is never disabled: the fold answers it in any state, and it is the
+        // only way back from a request that does not come back.
+        disabled={disabled && pad.key.press !== 'clear'}
         onClick={() => onPress(pad.key)}
         className={`aspect-square rounded-full text-2xl font-light transition-colors select-none sm:text-3xl disabled:opacity-60 ${TONES[pad.tone]}`}
       >

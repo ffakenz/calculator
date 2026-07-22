@@ -19,6 +19,10 @@ const MAX_DIGITS = 15
 
 export const blank: Entry = { negative: false, whole: '0', fraction: none }
 
+/** Nothing has been typed — a further delete has to step out of the literal entirely. */
+export const isBlank = (entry: Entry): boolean =>
+  !entry.negative && entry.whole === '0' && !entry.fraction.some
+
 export const digit = (entry: Entry, pressed: Digit): Entry => {
   if (digitsOf(entry) >= MAX_DIGITS) return entry
   if (entry.fraction.some) return { ...entry, fraction: some(entry.fraction.value + pressed) }

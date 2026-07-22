@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 
 import { applyOutcome, current, initial, reduce, type Session } from './session'
+import { some } from './option'
 import { parseRational, toExact } from './rational'
 import type { Digit, Key, Operator } from './key'
 import type { Outcome } from './outcome'
@@ -82,19 +83,23 @@ describe('the session as a fold over keypresses', () => {
     )
   })
 
-  it('accepts only minus as the very first operator, over a leading zero', () => {
+  // Any operator leads, over whatever the display is showing — the starting zero, or
+  // the −0 a sign flip makes of it. A leading minus needs no special case: it is the
+  // ordinary meaning of 0 − n that makes the first number negative.
+  it('takes any operator first, over the leading zero it is showing', () => {
     fc.assert(
       fc.property(operators, (operator) => {
-        const run = fold([{ press: 'operator', operator }])
-        if (operator === 'subtract') {
-          expect(fold([{ press: 'operator', operator }, ...typed('5'), { press: 'equals' }]).session).toMatchObject({
-            display: { showing: 'value', value: '-5' },
-          })
-        } else {
-          expect(run.session).toEqual(initial)
-        }
+        expect(fold([{ press: 'operator', operator }]).session.pending).toEqual(
+          some({ left: '0', operator }),
+        )
+        expect(fold([{ press: 'negate' }, { press: 'operator', operator }]).session.pending).toEqual(
+          some({ left: '-0', operator }),
+        )
       }),
     )
+
+    expect(current(fold([{ press: 'operator', operator: 'subtract' }, ...typed('5'), { press: 'equals' }]).session))
+      .toBe('-5')
   })
 
   it('chains left to right, exactly, confirming on each new operator', () => {
@@ -140,6 +145,67 @@ describe('the session as a fold over keypresses', () => {
         expect(current(run.session)).toBe(toExact(expected.value))
       }),
     )
+  })
+
+  // A percent and a sign flip both answer with a value that stands as the pending
+  // operation's right operand. The next operator has to confirm with it, not replace
+  // the operator and drop it.
+  it('carries a computed operand into the pending operation', () => {
+    const chain = (left: number, right: number, last: number, middle: Key): string => {
+      const run = fold([
+        ...typed(`${left}`),
+        { press: 'operator', operator: 'add' },
+        ...typed(`${right}`),
+        middle,
+        { press: 'operator', operator: 'multiply' },
+        ...typed(`${last}`),
+        { press: 'equals' },
+      ])
+      return current(run.session)
+    }
+
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 99 }),
+        fc.integer({ min: 1, max: 99 }),
+        fc.integer({ min: 1, max: 99 }),
+        (left, right, last) => {
+          const percent = parseRational(`${(left * 100 + right) * last}/100`)
+          if (!percent.some) throw new Error('unspellable expectation')
+          expect(chain(left, right, last, { press: 'percent' })).toBe(toExact(percent.value))
+
+          // The sign flip lands on the typed literal, so it negates the right operand.
+          const negated = parseRational(`${(left - right) * last}`)
+          if (!negated.some) throw new Error('unspellable expectation')
+          expect(chain(left, right, last, { press: 'negate' })).toBe(toExact(negated.value))
+        },
+      ),
+    )
+  })
+
+  // Delete is a step back, not just a character out of a literal: emptying the literal
+  // unwinds the operator, then the operand under it, and enough of them reach the
+  // beginning from wherever the calculator was.
+  it('unwinds a calculation being built, all the way back to the beginning', () => {
+    fc.assert(
+      fc.property(fc.array(keys, { maxLength: 40 }), (pressed) => {
+        const built = fold(pressed)
+        fc.pre(built.session.status.status === 'idle')
+        const deletes = Array.from({ length: 60 }, (): Key => ({ press: 'backspace' }))
+        expect(deletes.reduce(press, built).session).toEqual(initial)
+      }),
+    )
+  })
+
+  it('steps out of a committed operator rather than stopping at it', () => {
+    const built = fold([...typed('12'), { press: 'operator', operator: 'add' }, ...typed('34')])
+    const erase = (run: Run, times: number): Run =>
+      Array.from({ length: times }, (): Key => ({ press: 'backspace' })).reduce(press, run)
+
+    expect(current(erase(built, 2).session)).toBe('0')
+    expect(current(erase(built, 3).session)).toBe('12')
+    expect(erase(built, 3).session.pending.some).toBe(false)
+    expect(erase(built, 4).session).toEqual(initial)
   })
 
   // Nothing orders a keypress against a request already in flight, so an answer can

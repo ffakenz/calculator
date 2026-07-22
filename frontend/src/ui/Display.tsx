@@ -1,4 +1,6 @@
 import { text } from '../domain/entry'
+import { none, some, type Option } from '../domain/option'
+import type { Failure } from '../domain/outcome'
 import { parseRational, toDecimal, toExact } from '../domain/rational'
 import type { Session } from '../domain/session'
 import { OPERATOR_FACES } from './layout'
@@ -11,7 +13,8 @@ type Props = Readonly<{
 }>
 
 export const Display = ({ session, decimals, exact, onToggleExact }: Props) => {
-  const failure = session.status.status === 'failed' ? session.status.error : undefined
+  const failure: Option<Failure> =
+    session.status.status === 'failed' ? some(session.status.error) : none
   const value = valueOf(session, decimals, exact)
 
   return (
@@ -32,9 +35,9 @@ export const Display = ({ session, decimals, exact, onToggleExact }: Props) => {
       </button>
       {/* Reserved whether or not it is filled, so a failure never moves the keypad. */}
       <div className="min-h-5">
-        {failure !== undefined && (
+        {failure.some && (
           <p role="alert" className="text-right text-sm text-amber-400">
-            {failure.message}
+            {failure.value.message}
           </p>
         )}
       </div>
@@ -69,7 +72,7 @@ const expressionOf = (session: Session, decimals: number): string => {
     return `${render(left, decimals, false)} ${OPERATOR_FACES[operator]}${right}`
   }
   // The settled expression stays up until a new number is started under it.
-  if (session.repeat.some && session.display.showing === 'value') {
+  if (session.repeat.some && (session.display.showing === 'held' || session.display.showing === 'answered')) {
     const { left, operator, right } = session.repeat.value
     return `${render(left, decimals, false)} ${OPERATOR_FACES[operator]} ${render(right, decimals, false)} =`
   }
