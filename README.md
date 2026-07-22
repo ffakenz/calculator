@@ -121,6 +121,7 @@ design narrative is [`docs/architecture.md`](docs/architecture.md).
 | [6 — Result representation and display precision](docs/adr/0006-result-representation-and-display-precision.md) | The wire stays lossless; rendering `1/3` to N places is the frontend's call. |
 | [7 — OpenAPI as the contract source](docs/adr/0007-openapi-as-the-contract-source.md) | One machine-readable contract both sides obey; the TS client is generated from it. |
 | [8 — Hexagonal backend](docs/adr/0008-hexagonal-architecture.md) | A pure core reached only through ports, dependencies pointing inward. |
+| [9 — Schema validation in the contract tests](docs/adr/0009-schema-validation-in-the-contract-tests.md) | Responses are validated against the whole schema, so ADR 7's contract is enforced rather than asserted piecemeal. The one test-only dependency. |
 
 ### Assumptions
 

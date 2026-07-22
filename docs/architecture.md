@@ -65,6 +65,7 @@ client, and the result display that owns display precision — detail in
 | Exact result on the wire; display precision | [6](adr/0006-result-representation-and-display-precision.md) | frontend architecture |
 | OpenAPI is the contract source | [7](adr/0007-openapi-as-the-contract-source.md) | api-spec.yml |
 | Hexagonal layering | [8](adr/0008-hexagonal-architecture.md) | backend architecture |
+| Contract enforced by schema validation | [9](adr/0009-schema-validation-in-the-contract-tests.md) | backend architecture, overview |
 
 The result crosses as an exact rational (ADR 6); how many decimals to render is the
 frontend's decision, and the endpoint never rounds. The response union is
