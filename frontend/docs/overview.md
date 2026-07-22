@@ -11,11 +11,17 @@ result. Client-side validation is UX; the backend is the authority.
 | Framework | React + TypeScript (`strict`) |
 | Build / dev | Vite |
 | Styling | Tailwind CSS |
-| API client | Generated from the OpenAPI spec — `openapi-typescript` + `openapi-fetch` (ADR 8) |
+| API client | Generated from the OpenAPI spec — `openapi-typescript` + `openapi-fetch` (ADR 7) |
 | Tests | Vitest + React Testing Library; coverage via Vitest |
-| Display precision | `VITE_DISPLAY_DECIMALS` decimal places, default 2 (ADR 9) |
+| Display precision | `VITE_DISPLAY_DECIMALS` decimal places, default 2 (ADR 6) |
 
-Stack rationale in [ADR 7](../../docs/adr/0007-frontend-technology-stack.md); the
-generated-client decision in
-[ADR 8](../../docs/adr/0008-openapi-as-the-contract-source.md). See
-[architecture.md](architecture.md) for the components.
+**A small, modern toolchain.** React + TypeScript (`strict`) is the spec's mandate,
+held to the letter — no non-null assertions, exhaustive unions with a `never` default
+(`CLAUDE.md`). Vite builds and serves; Vitest with React Testing Library drives tests
+outside-in from UI behaviour; Tailwind CSS styles utility-first and responsive, with no
+bespoke design system for a single view. The API client is generated from the OpenAPI
+contract, not hand-written (ADR 7). Approved dependencies: Vite, Vitest, React Testing
+Library, Tailwind CSS, `openapi-typescript`, `openapi-fetch`; anything further needs
+approval.
+
+See [architecture.md](architecture.md) for the components.
