@@ -1,4 +1,4 @@
-# 10. Hexagonal Backend Architecture
+# 8. Hexagonal Backend Architecture
 
 ## Status
 
@@ -38,8 +38,9 @@ waiting to be named.
   - **Repository** — an **outbound port**, reserved. v1 is stateless, so the port has
     no adapter; it is the named seam for ADR 2's accumulator/history shell, and the core
     depends on the interface, never a concrete store.
-- Ports are **small interfaces** (ADR 6's grain), so an adapter — real or a test
-  double — is substitutable without touching the core.
+- Ports are **small interfaces** — Go's grain (see the
+  [backend overview](../../backend/docs/overview.md)) — so an adapter, real or a test
+  double, is substitutable without touching the core.
 
 ## Consequences
 
