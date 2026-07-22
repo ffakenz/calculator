@@ -111,3 +111,60 @@ overview — are tested rather than inherited from `json/v2`'s defaults.
 
 The harness ends at **32 mutations, none escaping**, and the dependency gate fails the
 build with exit 2 when a production file imports `kin-openapi`.
+
+## 6. Committing
+
+> changes accepted -> commit, you can sign if you want
+
+Four commits, split by file boundary — which is as fine as the split goes without
+hunk-level staging, since `handler.go` carries the cross-origin policy, the `404`, and
+a comment correction at once. Signing failed: `commit.gpgsign` is set and pinentry
+cannot prompt in an agent's shell. That was raised rather than worked around, because
+bypassing a signing policy is not a call to make on someone's behalf; with the choice
+returned, the commits landed unsigned.
+
+Each commit was then checked out in a throwaway clone and run through `make ci`
+independently. All four pass, so the history bisects rather than merely working at the
+tip — the claim that the split was safe is measured, not assumed.
+
+## 7. The harness stays out of the repository
+
+> what does scratchpad/mutate.sh do?
+>
+> no we dont want to keep mutate.sh as part of project
+
+It tested the tests. Coverage says a line ran; mutation testing says a line is
+*checked*, and the two come apart exactly where a suite has assertions that do not
+constrain anything. Each entry broke one thing on a scratch copy, ran the suite, and
+required it to **fail**; a mutation that survived meant a hole. Half the entries broke
+Go code, and the more interesting half edited `docs/api-spec.yml` and left the code
+alone — which is what turns "OpenAPI is the source of truth" from a sentence into
+something demonstrable.
+
+It earned its keep twice: it proved a third error code used to ride at `200` *and pass
+schema validation*, and it caught this session's own mistake, an assertion that
+hardcoded `Vary: Origin` instead of reading it from the document, so deleting the
+requirement from the spec changed nothing.
+
+It is not kept. The mutation patterns are string-coupled to the source and rot the
+moment a constant is renamed — which happened once mid-session and had to be caught by
+treating a no-op pattern as a failure. It is a curated set aimed at this project's
+stated invariants, not exhaustive generated mutation testing, and a run costs some
+thirty full test cycles.
+
+What that gives up is worth stating plainly: **the tests are unchanged, so the
+properties the harness measured still hold** — the contract tests still fail on spec
+drift, which is what it was measuring. What is gone is the periodic re-measurement,
+the thing that would notice if a future refactor quietly loosened a binding. A suite
+this dependent on being genuinely load-bearing is worth re-checking when it changes
+shape, even if the instrument is rebuilt for the occasion rather than maintained.
+
+## Outcome
+
+Seventeen findings, all addressed. Cross-origin access implemented; three off-contract
+responses closed; the status mapping made exhaustive; ADR 9's dependency rule enforced
+by the build; four contradictions corrected; the inbound port exercised and requests
+validated against the document. **97.9%** of the four layers covered, 83.3% of the
+module — the difference being the composition root, whose test would restate a config
+value. Both figures published rather than only the flattering one. Scored 86% at the
+start of the session and 96% at the end, the remainder being the frontend's absence.
