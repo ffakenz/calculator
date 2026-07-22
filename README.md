@@ -36,6 +36,14 @@ PORT=9000 make backend-run       # or pick a port
 
 Directly, from `backend/`: `go run ./cmd/calculator`.
 
+The browser blocks a cross-origin response unless the service grants the origin, so
+the service grants one, read from `ALLOWED_ORIGIN` and defaulting to Vite's
+`http://localhost:5173`. A deployment serving the SPA from elsewhere sets it:
+
+```bash
+ALLOWED_ORIGIN=https://calculator.example make backend-run
+```
+
 ### In a container
 
 ```bash
@@ -81,6 +89,7 @@ curl -X POST localhost:8080/api/v1/calculations \
 
 ```bash
 curl -X POST localhost:8080/api/v1/calculations \
+  -H 'Content-Type: application/json' \
   -d '{"kind":"binary","operator":"divide","left":"22","right":"7"}'
 ```
 ```json
@@ -96,6 +105,7 @@ never rounds.
 
 ```bash
 curl -X POST localhost:8080/api/v1/calculations \
+  -H 'Content-Type: application/json' \
   -d '{"kind":"binary","operator":"divide","left":"1","right":"0"}'
 ```
 ```json
@@ -110,15 +120,18 @@ we could not accept."
 
 ```bash
 curl -X POST localhost:8080/api/v1/calculations \
+  -H 'Content-Type: application/json' \
   -d '{"kind":"binary","operator":"add","left":"x","right":"1"}'
 ```
 ```json
 { "ok": false, "error": { "code": "MALFORMED_INPUT", "message": "left is not a decimal number" } }
 ```
 
-Decoding is strict: a missing field, an unknown field, an unknown `kind`, an unknown
-operator, or a non-numeric operand is rejected. Field names are matched exactly —
-`LEFT` is not `left`.
+Decoding is strict: a missing field, an unknown field, a duplicate field, trailing
+content, an unknown `kind`, an unknown operator, or a non-numeric operand is rejected.
+Field names are matched exactly — `LEFT` is not `left`. `Content-Type: application/json`
+is required, not advisory, which is why every example above sends it; a body over 64 KiB
+is refused unread, naming the limit.
 
 There are exactly **two error codes**. The code is the contract; the message is for
 people.
@@ -127,6 +140,11 @@ people.
 | --- | --- | --- |
 | `MALFORMED_INPUT` | boundary — the request never satisfied the contract | `400` |
 | `DIVISION_BY_ZERO` | domain — a valid request whose result is a typed failure | `200` |
+
+Two statuses carry no body at all: `405` for a method the endpoint does not serve, and
+`404` for any other path. Neither attempted a calculation, so neither has a union to
+report — and so no response this service writes is a body the generated client cannot
+read as the union.
 
 ## Design decisions
 
@@ -152,7 +170,8 @@ design narrative is [`docs/architecture.md`](docs/architecture.md).
   ADR 8 and ships no code until something needs it.
 - **`POST` stands in for `QUERY`,** which is what a safe, idempotent calculation
   actually wants — browsers cannot carry it yet. The body is identical under both.
-- Deployment topology (containerization, CORS) is still an open decision.
+- **The full-stack topology is still open.** The backend ships a container and grants
+  one configured origin; a frontend image and a compose file wait for the frontend.
 
 ## Layout
 
@@ -196,6 +215,19 @@ make backend-test     # go test -count=1 ./...
 make backend-cover    # coverage report
 cd backend && go test ./internal/handling -run '^$' -fuzz FuzzHandler -fuzztime 30s
 ```
+
+**97.9%** of the four layers, **83.3%** of the module. The difference is
+`cmd/calculator` — the composition root, which reads two environment variables and
+wires a server, and whose test would restate a config value rather than prove
+anything. Within the layers only two statements are uncovered, both guards that
+cannot be reached on purpose: the parse that the operand grammar has already
+guaranteed, and the status for an error code this service does not define. Each is
+commented where it sits.
+
+`make ci` also runs `make backend-deps`, which fails the build if the served binary
+links anything outside the standard library and this module. ADR 9 admits `kin-openapi`
+on the condition that nothing shipped depends on it; this is that condition enforced
+rather than asserted.
 
 `-count=1` is load-bearing: the contract tests read a file outside the module, which
 Go's test cache does not track, so a cached pass would hide spec drift.

@@ -46,8 +46,11 @@ is the contract.
   reserved outbound port and ships **no code** — v1 is stateless, nothing would
   reference it, and ADR 0008 is its record until something does.
 - `docs/` — `product-spec.md`, `adr/`, `architecture.md`, `api-spec.yml`, `prompts/`.
-- Root — `README.md`, `Makefile` (`ci` gate, backend targets);
-  deployment/containerization topology is still open (ADR TBD).
+- Root — `README.md`, `Makefile` (`ci` gate, backend targets),
+  `.github/workflows/ci.yml`. The backend is containerized (`backend/Dockerfile`) and
+  grants one configured origin; both are tooling, recorded in the backend overview and
+  the README rather than an ADR. The **full-stack** topology — a frontend image, a
+  compose file — is still open.
 
 ## Scope
 
@@ -83,11 +86,15 @@ Load-bearing; hold these everywhere (ADR 0003–0008).
   **exact rationals in lowest terms** (`^-?\d+(/[1-9]\d*)?$` — e.g. `"1/3"`, `"5"`,
   `"-7/2"`). The backend **never rounds**; display precision is the frontend's.
 - **One endpoint:** `POST /api/v1/calculations` (POST stands in for `QUERY`).
-  **Strict decode**: unknown `kind`/`operator`, missing field, or extra field →
-  rejected at the boundary. Decoding uses **`encoding/json/v2`**: it matches field
-  names case-sensitively, where `encoding/json` would accept `LEFT` as `left` and
-  make the answer depend on JSON key order. Needs `GOEXPERIMENT=jsonv2` — the
-  `Makefile` exports it; direct `go` commands need it.
+  **Strict decode**: unknown `kind`/`operator`, missing field, extra field, duplicate
+  member, trailing content, or a body not declared `application/json` → rejected at the
+  boundary. A method the endpoint does not serve is `405`, any other path is `404`, and
+  both carry **no body**: no calculation was attempted, so no response this service
+  writes is one the generated client cannot read as the union. Decoding uses
+  **`encoding/json/v2`**: it matches field names case-sensitively and rejects duplicate
+  members, where `encoding/json` would accept `LEFT` as `left` and make the answer
+  depend on JSON key order. Needs `GOEXPERIMENT=jsonv2` — the `Makefile` exports it;
+  direct `go` commands need it.
 - **Result-or-error union, fixed shape, variable status:** `{ ok: true, result }`
   | `{ ok: false, error: { code, message } }`.
 - **Exactly two error codes** (ADR 0004), string-only, the set grows but never
@@ -166,7 +173,8 @@ The approved set is fixed by decision record:
   `encoding/json`, `math/big`, `testing` (with `testing/quick` for properties and
   `go test -fuzz`), `go vet`. One **test-only** exception, `kin-openapi` for
   contract schema validation (ADR 0009) — it must stay unreachable from any
-  non-test file; `go list -deps ./cmd/calculator` is the check.
+  non-test file; `go list -deps ./cmd/calculator` is the check, run by
+  `make backend-deps` inside `make ci` so it fails the build rather than review.
 - **Frontend:** Vite, Vitest, React Testing Library, Tailwind CSS,
   `openapi-typescript`, `openapi-fetch`.
 
@@ -205,7 +213,8 @@ since the approved set is an ADR-level decision.
   boundary (backend) and UI behaviour (frontend), plus properties for the pure
   core. The domain evaluator and the `Number` smart constructor are the
   highest-value units.
-- The gate before a commit is `make ci` — build, `gofmt`, `go vet`, tests.
+- The gate before a commit is `make ci` — build, `gofmt`, `go vet`, the test-only
+  dependency check, tests. `.github/workflows/ci.yml` runs the same gate on push.
 
 ## Commits
 
@@ -228,7 +237,8 @@ since the approved set is an ADR-level decision.
 
 ## Build, test, run
 
-- From the root: `make ci` (build + `gofmt` + `go vet` + tests — the commit gate),
+- From the root: `make ci` (build + `gofmt` + `go vet` + `backend-deps` + tests — the
+  commit gate),
   `make backend-cover` (coverage report), `make backend-run` (serves on `PORT`,
   default 8080).
 - Backend, directly (from `backend/`): `go build ./...`, `go vet ./...`,
@@ -243,6 +253,8 @@ since the approved set is an ADR-level decision.
 - Container: `make backend-image` builds `calculator-backend:latest`;
   `make backend-image-run` builds and serves it (`PORT=9000 make backend-image-run`
   to remap). The image is a static binary on `scratch`, running as uid 65534.
+- `ALLOWED_ORIGIN` (default `http://localhost:5173`) is the one origin the service
+  grants; a browser on any other is refused by its own CORS check.
 - The full-stack topology (frontend image, compose) is still open.
 
 ## Tooling

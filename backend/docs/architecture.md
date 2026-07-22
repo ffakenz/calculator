@@ -9,9 +9,13 @@ ports, and dependencies point inward. Raw input becomes a `Number` only at the e
 
 ### Handling — driving adapter
 The `net/http` boundary: serve `POST /api/v1/calculations`, read the body, write the
-response and its status. No domain logic — it calls the service's inbound port and
-renders whatever comes back.
-- *Invariant:* the only component that speaks HTTP.
+response and its status, answer the cross-origin preflight, and refuse a method or a
+path it does not serve — with a status and no body, so nothing it writes is unreadable
+as the union. No domain logic — it calls the service's inbound port and renders
+whatever comes back.
+- *Invariant:* the only component that performs HTTP — that reads a request or writes a
+  response. Naming a status is not performing one: Mapping decides *which* status an
+  outcome earns (below), and Handling is the only layer that writes it.
 
 ### Mapping — wire ↔ domain
 Translate at the boundary: strict-decode the request into the domain operation,
@@ -22,9 +26,15 @@ matches field names case-sensitively and rejects unknown members; the standard
 `encoding/json` would accept `LEFT` as `left`, making the answer depend on JSON key
 order. The package choice and its build flag are in the
 [overview](overview.md).
-- *Invariants:* parse, don't validate — an unknown `kind`/field/operator or a
-  non-numeric operand never becomes a value, it becomes `MALFORMED_INPUT`; the two
-  grammars meet here — decimal strings in, an exact rational string out.
+The media type is checked here for the same reason the fields are: a body the request
+did not declare as JSON is one this layer will not guess at. A body too large to read
+is separated from a body that was read and found wanting — both are `MALFORMED_INPUT`,
+but only the second is a claim about what the body said.
+- *Invariants:* parse, don't validate — an unknown `kind`/field/operator, a duplicate
+  member, an undeclared media type, or a non-numeric operand never becomes a value, it
+  becomes `MALFORMED_INPUT`; the two grammars meet here — decimal strings in, an exact
+  rational string out; and the status a code earns is decided by an exhaustive case over
+  the codes, so a code added later cannot inherit `200` by falling through.
 
 ### Service — application core (inbound port)
 The use case "evaluate a calculation": take a validated operation, return a typed
