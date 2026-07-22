@@ -14,12 +14,14 @@ order: **correctness, clarity, and maintainability — over extra features.**
 
 ## Status
 
-The **backend is built**: a Go module under `backend/` serving
-`POST /api/v1/calculations` through the four hexagonal layers, gated by a root
-`Makefile` (`make ci`) and packaged by `backend/Dockerfile`. The **frontend is
-not** — `frontend/` still holds only `docs/`, and there is no `package.json`. The
-architecture is decided: 9 ADRs (`docs/adr/`), `docs/architecture.md`, the contract
-`docs/api-spec.yml` (OpenAPI 3.1), and the prompt history (`docs/prompts/`).
+**Both halves are built.** `backend/` is a Go module serving
+`POST /api/v1/calculations` through the four hexagonal layers, packaged by
+`backend/Dockerfile`. `frontend/` is a Vite + React + TypeScript SPA: a pure key-fold
+domain, the generated client behind a port, and a keypad that renders the fold
+(ADR 11). A root `Makefile` (`make ci`) gates the pair. The architecture is recorded in
+11 ADRs (`docs/adr/`), `docs/architecture.md`, the contract `docs/api-spec.yml`
+(OpenAPI 3.1), and the prompt history (`docs/prompts/`). The **full-stack topology** —
+a frontend image, a compose file — is the one thing still open.
 
 ## Architecture decisions
 
@@ -33,8 +35,14 @@ is the contract.
 
 ## Repository layout
 
-- `frontend/` — React + TypeScript SPA. A component tree with local UI state only
-  (no shared store in v1); talks to the backend through the generated client.
+- `frontend/` — React + TypeScript SPA, dependencies pointing inward like the
+  backend's. `src/domain` is the calculator itself — pure, total, importing neither
+  React nor `fetch`: `key` (the keypad alphabet), `entry` (the literal being typed),
+  `rational` (parse the operand grammar, render decimals), `session`
+  (`reduce(session, key) → { session, command }` plus `applyOutcome`), `outcome`.
+  `src/api` holds the generated `schema.d.ts` and the port that is the only thing on
+  the wire. `src/ui` renders the fold and dispatches keys; `App`/`main` compose.
+  Local UI state only — no shared store in v1 (ADR 11).
 - `backend/` — Go microservice, **hexagonal**, dependencies pointing inward
   (ADR 0008), one package per layer under `internal/`: **Handling**
   (`internal/handling` — the `net/http` boundary: routing and status, no domain
@@ -67,12 +75,18 @@ not merely "optional" (ADR 0002, 0003).
   an ADR.
 
 ### Frontend (React + TypeScript)
-- Intuitive UI for entering an operation and displaying the result; advisory
-  (non-blocking) input validation; responsive, with basic mobile support.
+- A physical calculator's keypad, responsive with basic mobile support. Keys fold
+  into a session (ADR 0011); an operator **confirms and continues**, so `=` is never
+  required, and each completed operation is one call whose answer is carried into the
+  next (ADR 0010). Illegal input is unrepresentable rather than validated: the literal
+  being typed takes one decimal point, is never empty, and deletes back to `0`.
 - Renders the exact result to at most `VITE_DISPLAY_DECIMALS` places (default 12),
-  trailing zeros trimmed, appending `…` when nonzero digits continue; the exact
-  fraction stays available. Long division via native `BigInt` — no dependency
-  (ADR 0006).
+  truncated toward zero rather than rounded, trailing zeros trimmed, appending `…`
+  when nonzero digits continue; the exact fraction is one tap away. Long division via
+  native `BigInt` — no dependency (ADR 0006).
+- `%` divides what is showing by a hundred and `±` on an answered value subtracts it
+  from zero — both ordinary chained calls. While a literal is being typed, `±` edits
+  its sign instead, or the digits after it could not be typed.
 
 ## Domain & contract invariants
 
@@ -181,7 +195,11 @@ The approved set is fixed by decision record:
   non-test file; `go list -deps ./cmd/calculator` is the check, run by
   `make backend-deps` inside `make ci` so it fails the build rather than review.
 - **Frontend:** Vite, Vitest, React Testing Library, Tailwind CSS,
-  `openapi-typescript`, `openapi-fetch`.
+  `openapi-typescript`, `openapi-fetch`, and one **test-only** exception,
+  `fast-check` for the properties (ADR 11) — it must stay out of what ships, which
+  `make frontend-deps` checks by grepping the built bundle. `js-yaml` is pinned by an
+  `overrides` entry to a patched release, because `openapi-typescript` still resolves
+  a vulnerable one transitively.
 
 **Never add a dependency beyond these without explicit user approval — a human in
 the loop.** No `npm install <pkg>` / `package.json` addition and no `go get` /
@@ -199,8 +217,18 @@ since the approved set is an ADR-level decision.
   hand-written generators, plus fuzz targets for totality. They live beside the
   pure core in `backend/internal/domain`: the field laws (commutativity,
   associativity, identities, distributivity, `(a÷b)×b = a`), the operand grammar,
-  canonical lowest-terms rendering, and *evaluation is total and referentially
-  transparent, and its only failure is `DIVISION_BY_ZERO`*.
+  *every result is a valid operand* (ADR 0010), canonical lowest-terms rendering, and
+  *evaluation is total and referentially transparent, and its only failure is
+  `DIVISION_BY_ZERO`*.
+- **Frontend properties** use **`fast-check`** (ADR 0011) beside `src/domain`, and read
+  the same oracle — `docs/api-spec.yml` at test runtime. They state that any key
+  sequence leaves a valid session and only sends calculations the contract admits,
+  that AC is absorbing, that two operators in a row commit at most one calculation,
+  the literal's grammar, that rendering is exact truncation with the marker present
+  exactly when digits continue, and that a chain of keys agrees with left-to-right
+  evaluation done independently. Behaviour a person would recognise is a **blackbox**
+  test through the real components against a fake at the port — never Playwright, and
+  never a hook cut into a component for a test.
 - **Contract tests** live in `backend/internal/handling` and hold the boundary to
   `docs/api-spec.yml`, loaded at test runtime. Every response — including every
   fuzz iteration — is **validated against the whole schema** with `kin-openapi`
@@ -212,14 +240,15 @@ since the approved set is an ADR-level decision.
 - Run backend tests with **`-count=1`** (what `make backend-test` does): the
   goldens read a file outside the module, which Go's test cache does not track, so
   a cached pass would hide spec drift.
-- Coverage is a spec deliverable: `make backend-cover`. Frontend: Vitest + React
-  Testing Library, once scaffolded.
+- Coverage is a spec deliverable: `make backend-cover`, `make frontend-cover`.
 - Test-first is the **TDD** principle made concrete: outside-in from the API
   boundary (backend) and UI behaviour (frontend), plus properties for the pure
   core. The domain evaluator and the `Number` smart constructor are the
   highest-value units.
-- The gate before a commit is `make ci` — build, `gofmt`, `go vet`, the test-only
-  dependency check, tests. `.github/workflows/ci.yml` runs the same gate on push.
+- The gate before a commit is `make ci` — for the backend: build, `gofmt`, `go vet`,
+  the test-only dependency check, tests; for the frontend: the generated client
+  checked against the contract, `tsc --noEmit`, the test-only dependency check, tests.
+  `.github/workflows/ci.yml` runs the same gate on push.
 
 ## Commits
 
@@ -242,19 +271,23 @@ since the approved set is an ADR-level decision.
 
 ## Build, test, run
 
-- From the root: `make ci` (build + `gofmt` + `go vet` + `backend-deps` + tests — the
-  commit gate),
-  `make backend-cover` (coverage report), `make backend-run` (serves on `PORT`,
-  default 8080).
+- From the root: `make ci` (the commit gate, both halves), `make backend-cover` /
+  `make frontend-cover` (coverage reports), `make backend-run` (serves on `PORT`,
+  default 8080), `make frontend-dev` (serves on 5173, installing first if needed).
 - Backend, directly (from `backend/`): `go build ./...`, `go vet ./...`,
   `go test -count=1 ./...`, `go run ./cmd/calculator`. Fuzz a target with
   `go test ./internal/domain -run '^$' -fuzz FuzzParseOperand -fuzztime 30s`
   (same shape for `FuzzHandler` under `./internal/handling`). **Every direct `go`
   command needs `GOEXPERIMENT=jsonv2`** — the `Makefile` exports it, a bare shell
   does not, and without it the module will not compile.
-- Frontend (from `frontend/`, once scaffolded): `npm install`, `npm run dev`,
-  `npm run build`, `npm test` (Vitest), `npm run lint`; regenerate the API client
-  from `docs/api-spec.yml` with `openapi-typescript` — never hand-edit it.
+- Frontend, directly (from `frontend/`): `npm install`, `npm run dev`,
+  `npm run build`, `npm test` (Vitest), `npm run lint` (`tsc --noEmit` — there is no
+  ESLint), `npm run generate:api`. The generated client is an artifact: regenerate it
+  from `docs/api-spec.yml`, never hand-edit it, and `make frontend-client` fails the
+  build when what is checked in has drifted.
+- `VITE_API_BASE_URL` (default `http://localhost:8080/api/v1`) and
+  `VITE_DISPLAY_DECIMALS` (default 12) configure the frontend; `frontend/.env.example`
+  documents both.
 - Container: `make backend-image` builds `calculator-backend:latest`;
   `make backend-image-run` builds and serves it (`PORT=9000 make backend-image-run`
   to remap). The image is a static binary on `scratch`, running as uid 65534.

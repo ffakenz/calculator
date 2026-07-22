@@ -5,13 +5,13 @@ one arithmetic operation per request. Every calculation is **exact** — operand
 results are rational numbers, not floats, so `0.1 + 0.2` is `3/10` and never
 `0.30000000000000004`.
 
-**Status:** the backend is built and tested. The frontend is not yet scaffolded.
+**Status:** both halves are built and tested. `make ci` is the gate for the pair.
 
 ## Setup
 
-Requires **Go 1.25+** and **`GOEXPERIMENT=jsonv2`**. The `Makefile` exports the
-flag, so `make` targets just work; a direct `go build` / `go test` needs it set, or
-the boundary's `encoding/json/v2` import will not compile
+Requires **Go 1.25+** and **Node 22+**. Go also needs **`GOEXPERIMENT=jsonv2`**: the
+`Makefile` exports it, so `make` targets just work, but a direct `go build` / `go test`
+needs it set or the boundary's `encoding/json/v2` import will not compile
 ([why](backend/docs/overview.md)):
 
 ```bash
@@ -20,12 +20,17 @@ export GOEXPERIMENT=jsonv2     # only needed for direct go commands
 
 The served binary is standard library only; the single third-party dependency is
 test-only ([ADR 9](docs/adr/0009-schema-validation-in-the-contract-tests.md)) and is
-what sets the Go floor.
+what sets the Go floor. The frontend installs itself on first use — no separate step.
 
 ```bash
 git clone <this repo> && cd calculator
-make ci          # build, gofmt, go vet, tests — the commit gate
+make ci          # the commit gate, for both halves
 ```
+
+`make ci` runs, in order: `go build`, `gofmt`, `go vet`, the backend's test-only
+dependency check and its tests; then the generated client checked against the
+contract, `tsc --noEmit`, the frontend's test-only dependency check, and its tests.
+Coverage for either half is `make backend-cover` / `make frontend-cover`.
 
 ## Running the backend
 
@@ -58,9 +63,36 @@ from your environment.
 
 ## Running the frontend
 
-Not yet scaffolded. When it lands: `cd frontend && npm install && npm run dev`, with
-the API client generated from `docs/api-spec.yml` — never hand-written
-([ADR 7](docs/adr/0007-openapi-as-the-contract-source.md)).
+```bash
+make frontend-dev                # installs if needed, serves on :5173
+```
+
+Directly, from `frontend/`: `npm install && npm run dev`. Run the backend in another
+shell — `ALLOWED_ORIGIN` already defaults to Vite's `http://localhost:5173`.
+
+Two settings, both optional (`frontend/.env.example` has them):
+
+| Variable | Default | What it does |
+| --- | --- | --- |
+| `VITE_API_BASE_URL` | `http://localhost:8080/api/v1` | Where the calculation endpoint lives |
+| `VITE_DISPLAY_DECIMALS` | `12` | How many decimal places a result is shown to ([ADR 6](docs/adr/0006-result-representation-and-display-precision.md)) |
+
+The API client is generated from `docs/api-spec.yml` and never hand-written
+([ADR 7](docs/adr/0007-openapi-as-the-contract-source.md)); `make frontend-client`
+regenerates it and fails if what is checked in has drifted from the contract.
+
+### What it does
+
+It behaves like the calculator on a desk. Keys assemble `a op b`, and **each completed
+operation is one call** — pressing a new operator confirms the pending one, so `=` is
+never required, and the answer is carried into the next call
+([ADR 11](docs/adr/0011-the-calculator-session-as-a-pure-key-fold.md)). Because a
+result is a legal operand ([ADR 10](docs/adr/0010-every-result-is-a-valid-operand.md)),
+the chain stays exact: `1 ÷ 3 × 3` is `1`, not `0.999999999999`.
+
+The result is shown to `VITE_DISPLAY_DECIMALS` places, truncated rather than rounded,
+with `…` when digits continue past the cut — every digit shown is an exact prefix.
+Tapping the result shows the exact fraction instead.
 
 ## The API
 
@@ -180,6 +212,8 @@ design narrative is [`docs/architecture.md`](docs/architecture.md).
 | [7 — OpenAPI as the contract source](docs/adr/0007-openapi-as-the-contract-source.md) | One machine-readable contract both sides obey; the TS client is generated from it. |
 | [8 — Hexagonal backend](docs/adr/0008-hexagonal-architecture.md) | A pure core reached only through ports, dependencies pointing inward. |
 | [9 — Schema validation in the contract tests](docs/adr/0009-schema-validation-in-the-contract-tests.md) | Responses are validated against the whole schema, so ADR 7's contract is enforced rather than asserted piecemeal. The one test-only dependency. |
+| [10 — Every result is a valid operand](docs/adr/0010-every-result-is-a-valid-operand.md) | A calculator chains, so the service must accept what it produces. Widening the operand grammar to exact rationals makes a chain of calls exact end to end. |
+| [11 — The calculator session as a pure key-fold](docs/adr/0011-the-calculator-session-as-a-pure-key-fold.md) | The interesting part of the frontend is a state machine. Keeping it pure and describing effects rather than performing them makes the whole UX provable without a browser. |
 
 ### Assumptions
 
@@ -203,7 +237,11 @@ backend/          Go service — hexagonal; what ships is standard library only
     mapping         wire ↔ domain: strict decode, render, status
     service         application core behind an inbound port
     domain          pure kernel: Number, the operation union, the fold evaluator
-frontend/         React + TypeScript SPA (not yet scaffolded)
+frontend/         React + TypeScript SPA
+  src/domain        the calculator itself: pure, total, no React and no fetch
+  src/api           generated client + the port that is the only thing on the wire
+  src/ui            keypad and display — they render the fold, nothing more
+  test/             the contract oracle and an exact-rational stand-in backend
 docs/             product spec, ADRs, architecture, api-spec.yml, prompt history
 ```
 
@@ -250,3 +288,31 @@ rather than asserted.
 
 `-count=1` is load-bearing: the contract tests read a file outside the module, which
 Go's test cache does not track, so a cached pass would hide spec drift.
+
+### The frontend
+
+The same two kinds. **Properties** over `fast-check`
+([ADR 11](docs/adr/0011-the-calculator-session-as-a-pure-key-fold.md)) sit beside the
+pure core and read their oracle from `docs/api-spec.yml` at test runtime, exactly as
+the backend's do — the operand and result grammars and the operator enum. They state
+that any key sequence leaves a valid session and only ever sends a calculation the
+contract admits; that AC is absorbing; that two operators in a row commit at most one
+calculation; that a literal takes one decimal point and deletes back to zero; that
+rendering is exact truncation with the marker present exactly when digits continue;
+and — the load-bearing one — that a chain of keys agrees with left-to-right evaluation
+computed independently.
+
+**Blackbox tests** drive the real components through the port against an
+exact-rational stand-in for the service: one test per rule a person would recognise,
+including `330 × 1.16 =` and `1 ÷ 3` then `× 3 =` coming back to `1`. No Playwright.
+
+```bash
+make frontend-test     # vitest run
+make frontend-cover    # coverage report
+```
+
+**98.6%** of statements and **100%** of functions outside the composition root. The
+three uncovered branches are totality guards for states the app cannot reach but the
+compiler cannot rule out; each is commented where it sits. `make frontend-deps` greps
+the built bundle for `fast-check` and fails if it appears — the same condition ADR 9
+puts on the backend's test-only dependency, enforced the same way.
