@@ -35,8 +35,9 @@ Recognisable calculator behaviour, stated once (ADR 11):
   it closes the pending calculation and holds the new one for the answer, so `=` is
   never required. With nothing typed since, it **replaces** the operator, which is why
   the same operator twice, or two in a row, is one operator.
-- The **first** operator may only be a minus; the leading operand is zero, and nothing
-  else means anything against it.
+- The **first** operator takes whatever is showing as its left operand — the starting
+  zero, or the `-0` a sign flip makes of it. A leading minus needs no special case: it
+  is the ordinary meaning of `0 − n` that makes the first number negative.
 - `=` closes the pending calculation and, pressed again, replays the last operation
   against the new result.
 - `%` divides what is showing by a hundred, and `±` on an answered value subtracts it

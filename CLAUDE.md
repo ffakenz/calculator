@@ -79,7 +79,11 @@ not merely "optional" (ADR 0002, 0003).
   into a session (ADR 0011); an operator **confirms and continues**, so `=` is never
   required, and each completed operation is one call whose answer is carried into the
   next (ADR 0010). Illegal input is unrepresentable rather than validated: the literal
-  being typed takes one decimal point, is never empty, and deletes back to `0`.
+  being typed takes one decimal point, is never empty, and deletes back to `0`;
+  deleting past that unwinds the operator and then the operand under it. The first
+  operator takes whatever is showing as its left operand, so a leading minus makes a
+  number negative by the ordinary meaning of `0 − n`. The keyboard is a second keypad:
+  digits, `+ - * /`, `=`/Enter, `c`/Escape for AC, Backspace, `%`, `n`.
 - Renders the exact result to at most `VITE_DISPLAY_DECIMALS` places (default 12),
   truncated toward zero rather than rounded, trailing zeros trimmed, appending `…`
   when nonzero digits continue; the exact fraction is one tap away. Long division via

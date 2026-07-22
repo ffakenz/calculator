@@ -16,8 +16,9 @@ That makes the interesting part of the frontend a **state machine**, not a form.
 rules are the ones a physical calculator has and nobody writes down: an operator both
 confirms the pending calculation and starts the next one, so `=` is never required;
 pressing two operators in a row means the second one, not two operations; the first
-operator can only be a minus, because there is nothing to its left but zero; deleting
-the last character returns to zero rather than to nothing.
+operator takes the zero on the display as its left operand, which is the whole of why a
+leading minus makes a number negative; deleting the last character returns to zero
+rather than to nothing, and deleting past that unwinds the calculation being built.
 
 The obvious place to put such a machine is inside the component that draws it, with the
 HTTP call in the same handler as the keypress. That is also the place where none of it

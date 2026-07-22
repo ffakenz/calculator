@@ -311,8 +311,11 @@ make frontend-test     # vitest run
 make frontend-cover    # coverage report
 ```
 
-**98.6%** of statements and **100%** of functions outside the composition root. The
-three uncovered branches are totality guards for states the app cannot reach but the
-compiler cannot rule out; each is commented where it sits. `make frontend-deps` greps
-the built bundle for `fast-check` and fails if it appears — the same condition ADR 9
-puts on the backend's test-only dependency, enforced the same way.
+**97.7%** of statements and **100%** of functions outside the composition root; the
+pure core is at 99.2%. What is uncovered is a handful of totality guards for states the
+app cannot reach but the compiler cannot rule out — each commented where it sits — and
+the largest of the display's font-size buckets. `make frontend-deps` fails the build if
+any production module reaches `fast-check`, `vitest` or Testing Library, directly or
+through the test support: the same condition ADR 9 puts on the backend's test-only
+dependency. It checks the imports rather than the built bundle, because minification
+erases the names a bundle grep would look for.
