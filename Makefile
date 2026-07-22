@@ -1,5 +1,10 @@
 BACKEND := backend
 
+# encoding/json/v2 is behind a build experiment: the boundary decodes with it,
+# so every go invocation here needs the flag or the build fails to compile.
+# Direct `go build`/`go test` outside these targets needs it too.
+export GOEXPERIMENT := jsonv2
+
 .PHONY: ci backend-build backend-fmt backend-vet backend-test backend-cover backend-run
 
 ci: backend-build backend-fmt backend-vet backend-test

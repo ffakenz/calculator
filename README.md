@@ -9,9 +9,18 @@ results are rational numbers, not floats, so `0.1 + 0.2` is `3/10` and never
 
 ## Setup
 
-Requires **Go 1.25+**. The served binary is standard library only; the single
-third-party dependency is test-only ([ADR 9](docs/adr/0009-schema-validation-in-the-contract-tests.md))
-and is what sets that floor.
+Requires **Go 1.25+** and **`GOEXPERIMENT=jsonv2`**. The `Makefile` exports the
+flag, so `make` targets just work; a direct `go build` / `go test` needs it set, or
+the boundary's `encoding/json/v2` import will not compile
+([why](backend/docs/overview.md)):
+
+```bash
+export GOEXPERIMENT=jsonv2     # only needed for direct go commands
+```
+
+The served binary is standard library only; the single third-party dependency is
+test-only ([ADR 9](docs/adr/0009-schema-validation-in-the-contract-tests.md)) and is
+what sets the Go floor.
 
 ```bash
 git clone <this repo> && cd calculator

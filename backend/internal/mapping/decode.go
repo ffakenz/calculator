@@ -1,7 +1,7 @@
 package mapping
 
 import (
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"io"
 
 	"github.com/ffakenz/calculator/backend/internal/domain"
@@ -9,44 +9,33 @@ import (
 
 const binaryKind = "binary"
 
-var calculationFields = [...]string{"kind", "operator", "left", "right"}
+type calculationRequest struct {
+	Kind     string `json:"kind"`
+	Operator string `json:"operator"`
+	Left     string `json:"left"`
+	Right    string `json:"right"`
+}
 
-// Decode is where raw input becomes a calculation. Not a struct: encoding/json
-// matches struct fields case-insensitively, so "LEFT" fills "left" and the
-// answer would depend on JSON key order, which carries no meaning. Once
-// encoding/json/v2 is stable — it matches case-sensitively and rejects unknown
-// members — this becomes a struct and the key-set check goes away. v1 keeps its
-// loose matching for compatibility, so that is a migration, not an upgrade.
+// Decode is where raw input becomes a calculation. encoding/json/v2 matches
+// field names case-sensitively and rejects unknown members, so an absent field
+// arrives as "" and dies in the smart constructor it is handed to.
 func Decode(body io.Reader) (domain.Calculation, domain.Failure, bool) {
-	decoder := json.NewDecoder(body)
-
-	var fields map[string]string
-	if err := decoder.Decode(&fields); err != nil {
+	var request calculationRequest
+	if err := jsonv2.UnmarshalRead(body, &request, jsonv2.RejectUnknownMembers(true)); err != nil {
 		return nil, malformed("body is not a calculation"), false
 	}
-	if decoder.More() {
-		return nil, malformed("body carries more than one calculation"), false
-	}
-	for _, name := range calculationFields {
-		if _, named := fields[name]; !named {
-			return nil, malformed(name + " is missing"), false
-		}
-	}
-	if len(fields) != len(calculationFields) {
-		return nil, malformed("a calculation carries no other field"), false
-	}
-	if fields["kind"] != binaryKind {
+	if request.Kind != binaryKind {
 		return nil, malformed("kind must be " + binaryKind), false
 	}
-	operator, isOperator := domain.ParseOperator(fields["operator"])
+	operator, isOperator := domain.ParseOperator(request.Operator)
 	if !isOperator {
 		return nil, malformed("operator is not one of the supported operations"), false
 	}
-	left, isDecimal := domain.ParseDecimal(fields["left"])
+	left, isDecimal := domain.ParseDecimal(request.Left)
 	if !isDecimal {
 		return nil, malformed("left is not a decimal number"), false
 	}
-	right, isDecimal := domain.ParseDecimal(fields["right"])
+	right, isDecimal := domain.ParseDecimal(request.Right)
 	if !isDecimal {
 		return nil, malformed("right is not a decimal number"), false
 	}

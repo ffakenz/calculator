@@ -84,9 +84,10 @@ Load-bearing; hold these everywhere (ADR 0003–0008).
   `"-7/2"`). The backend **never rounds**; display precision is the frontend's.
 - **One endpoint:** `POST /api/v1/calculations` (POST stands in for `QUERY`).
   **Strict decode**: unknown `kind`/`operator`, missing field, or extra field →
-  rejected at the boundary. The body is read as an exact set of named strings, not
-  into a struct — `encoding/json` matches struct fields **case-insensitively**, so
-  `DisallowUnknownFields` alone would accept `LEFT` and let it overwrite `left`.
+  rejected at the boundary. Decoding uses **`encoding/json/v2`**: it matches field
+  names case-sensitively, where `encoding/json` would accept `LEFT` as `left` and
+  make the answer depend on JSON key order. Needs `GOEXPERIMENT=jsonv2` — the
+  `Makefile` exports it; direct `go` commands need it.
 - **Result-or-error union, fixed shape, variable status:** `{ ok: true, result }`
   | `{ ok: false, error: { code, message } }`.
 - **Exactly two error codes** (ADR 0004), string-only, the set grows but never
@@ -233,7 +234,9 @@ since the approved set is an ADR-level decision.
 - Backend, directly (from `backend/`): `go build ./...`, `go vet ./...`,
   `go test -count=1 ./...`, `go run ./cmd/calculator`. Fuzz a target with
   `go test ./internal/domain -run '^$' -fuzz FuzzParseDecimal -fuzztime 30s`
-  (same shape for `FuzzHandler` under `./internal/handling`).
+  (same shape for `FuzzHandler` under `./internal/handling`). **Every direct `go`
+  command needs `GOEXPERIMENT=jsonv2`** — the `Makefile` exports it, a bare shell
+  does not, and without it the module will not compile.
 - Frontend (from `frontend/`, once scaffolded): `npm install`, `npm run dev`,
   `npm run build`, `npm test` (Vitest), `npm run lint`; regenerate the API client
   from `docs/api-spec.yml` with `openapi-typescript` — never hand-edit it.
