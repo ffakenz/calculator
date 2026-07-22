@@ -8,21 +8,26 @@ running `POST /api/v1/calculations` — bottom-up under TDD, with a testing rule
 shaped the code as much as the ADRs did: **a test earns its place by proving
 something**, so only algebraic properties and spec-derived goldens survive.
 
-**Outcome:** a standard-library-only Go module across the four hexagonal layers of
-[ADR 8](../adr/0008-hexagonal-architecture.md) —
-`internal/domain` (exact-rational `Number`, sealed operator and calculation unions,
-the fold evaluator, typed failures), `internal/service` (inbound port),
-`internal/mapping` (strict decode, result-or-error rendering with the status keyed to
-the layer that failed), `internal/handling` (the `net/http` boundary), and
-`cmd/calculator`. Tests are properties over `testing/quick` plus two fuzz targets,
-and goldens that read [`api-spec.yml`](../api-spec.yml) *at test runtime* as their
-oracle. 98.9% statement coverage; `make ci` is the gate. Three drift experiments
-confirmed the goldens are live: changing an enum, a pattern, or a documented example
-in the spec each broke the build. A review round then caught a real defect the
-property suite had missed, and the [README](../../README.md) landed with it. The
-session closed by replacing the hand-written spec reader with schema validation
-([ADR 9](../adr/0009-schema-validation-in-the-contract-tests.md)), so the contract is
-enforced whole rather than constraint by constraint.
+**Outcome:** a Go module across the four hexagonal layers of
+[ADR 8](../adr/0008-hexagonal-architecture.md) — `internal/domain` (exact-rational
+`Number`, sealed operator and calculation unions, the fold evaluator, typed
+failures), `internal/service` (inbound port), `internal/mapping` (strict decode,
+result-or-error rendering with the status keyed to the layer that failed),
+`internal/handling` (the `net/http` boundary), and `cmd/calculator`. What ships
+imports only the standard library; the one third-party dependency is test-only
+([ADR 9](../adr/0009-schema-validation-in-the-contract-tests.md)). Tests are
+properties over `testing/quick`, two fuzz targets, and contract tests that validate
+every response against [`api-spec.yml`](../api-spec.yml) *at test runtime*. 98.7%
+statement coverage over `internal/`; `make ci` is the gate; `backend/Dockerfile`
+packages it as an 8.8 MB static binary on `scratch`.
+
+Four spec-drift experiments confirmed the contract tests are live — changing an enum,
+a pattern, a documented example, or the error-code set each broke the build. Two
+review rounds and the user's own questions caught what the properties had not: a
+case-insensitive JSON match that answered `6 + 3 = 1002`, a fallback that would have
+reported server defects as client errors, and an unbounded request body. Two rules
+emerged and were applied repository-wide: **ADRs and comments state present reality**,
+while decisions and their history live in commits.
 
 ---
 
@@ -206,3 +211,116 @@ It was in the README's prose twice but absent from its **Design decisions** tabl
 and the same gap existed in `docs/architecture.md`'s key-decisions table. Both fixed,
 then all nine checked across the three indexes: 2–9 appear in each, and 1 stays only
 in the ADR index, being the meta-record rather than a design decision.
+
+### 12. Where test files live, and one file per concept
+> can't we have all _test files inside a test folder [...] or is this the go standard?
+> yes split operation.go into operator.go and calculation.go
+> but question, wouldn't calculation live into evaluate.go?
+
+Test files beside their package is a **toolchain rule**, not a convention: Go
+associates tests with a package by directory, and the standard library interleaves
+`builder.go` with `builder_test.go` throughout. The separation this project wants
+comes from the package clause instead — every test file here is `package X_test`, so
+it can reach only the exported API and no `export_test.go` backdoor exists.
+
+Splitting by *kind* (types here, functions there) is a Go anti-pattern; splitting by
+*concept* is the norm. `operation.go` held two of ADR 2's concepts, so it became
+`operator.go` (which arithmetic) and `calculation.go` (the operation union). The
+follow-up question improved the result: `Evaluate` exists only to expose the
+unexported `evaluate()`, so it belongs with the union — which meant `evaluate.go`
+disappeared rather than surviving as a three-line file, and `evaluate_test.go` was
+renamed to pair with `calculation.go`. The domain is now four files, one concept each.
+
+### 13. What the delegation to `Number` buys
+> we have added operations to number and also declared operators [...] why not doing
+> the whole operations as part of the operator logic?
+
+Two measurements answered it. `big.Rat` and the `Number.r` field appear in exactly
+**one file** — moving arithmetic into the operators would spread the representation
+across two and end ADR 3's promise that the type can be swapped without touching the
+domain. And the sets differ: ADR 3 declares the domain closed under **seven**
+operations (including negate, percentage, integer powers), while ADR 2 ships **four**
+operators. The four-to-four correspondence is a coincidence of v1 that ends when
+`unary` lands. Kept, with the encapsulation caveat recorded: it is convention, not
+compiler-enforced, since everything sits in one package.
+
+### 14. Why the boundary cannot just use a struct
+> i dont understand the problemn in LEFT filling left [...] if encoding/json/v2 or
+> another std library can help here we should make use of it
+
+The decisive evidence was ordering. With a struct decoder, `{"left":"6",…,"LEFT":"999"}`
+answers **1002** and `{"LEFT":"999","left":"6",…}` answers **9** — same members,
+different order, different arithmetic, `ok: true` both times. JSON objects are
+unordered by RFC 8259, so the service was computing from something that carries no
+meaning. Any casing wins the slot, `lEfT` included.
+
+A related idea — putting `UnmarshalJSON` on `Number` and `Operator` to fold the
+parsers into the codec — was tested and rejected on evidence: custom unmarshalers run
+*after* field-name matching, so they do not touch the bug at all; `encoding/json`
+cannot unmarshal into a sealed interface, which would cost `Operator` its exhaustive
+dispatch; and the domain would end up implementing a wire interface, against ADR 8.
+
+### 15. The json/v2 migration, evaluated before committing
+> i want to see encoding/json/v2 migration live and eval its trade off
+> do it but not commit yet, leave everything local for analysis
+
+Built it locally first. `encoding/json/v2` matches case-sensitively, rejects unknown
+members, and its `UnmarshalRead` consumes one value to EOF — so the key-set check and
+the trailing-content check both dissolve into the decoder. Measured: `decode.go` 45 →
+38 logic lines, and boundary fuzz throughput roughly **six times higher** (318k execs
+in 26s → 1.19M in 30s) with the per-request map allocation gone.
+
+The costs, also measured: the module needs `GOEXPERIMENT=jsonv2` or it will not
+compile — `go build`, `go test`, `go vet` and the editor language server all fail
+without it — and three distinct diagnostics collapse into one decoder error, so
+"right is missing" becomes "right is not a decimal number". The `code` is unchanged,
+so ADR 4's contract holds while its human half loses precision.
+
+### 16. Where this decision belongs, and what comments are for
+> why are u adding ADR 10? i dont think this is an architecture shift isn't it?
+> note that comments must reflect reality not decisions made.
+> we keep decisions made in commits
+
+Both corrections landed on the same principle. **ADR 10 was withdrawn**: ADR 5 had
+already decided strict decoding, and json/v2 is only which standard-library package
+honours it — no layer, contract or invariant moved. The contrast with ADR 9 makes the
+line clear: kin-openapi amended a stated policy, json/v2 *is* standard library and
+amends nothing. The rationale went to `backend/docs/overview.md`, where tech-stack
+choices live.
+
+The comment rule then found a comment that was **factually wrong**: a contract test
+still described `encoding/json`'s case-insensitive matching, which the code no longer
+uses. Six others argued for choices rather than describing code — two citing ADRs, one
+describing `unary` and `expression` as variants that do not exist. All rewritten to
+state what is there. Comments pinning genuine external constraints were kept: `big.Rat`
+accepting more than the contract, `-count=1` versus the test cache, the experiment flag.
+
+### 17. Packaging
+> lets create a std dockerfile for backend
+
+A multi-stage build — `golang:1.25` compiling a static `CGO_ENABLED=0` binary into
+`scratch`. **8.82 MB**, no shell, no libc, running as uid 65534 (numeric, because
+`scratch` has no `/etc/passwd`). `GOEXPERIMENT=jsonv2` is set inside the build stage,
+so the image needs nothing from the host. Verified by running it: all four documented
+examples correct, the case-variant still rejected, `PORT` override working. No ADR —
+packaging is tooling, so it is recorded in the overview and the README.
+
+### 18. One endpoint, or one per operation
+> as per requirements [...] "Expose endpoints for calculator operations" and here we
+> are exposing only one [...] wdyt?
+
+Assessed, not changed. A URL cannot carry ADR 2's discriminant: `unary` would fit
+`/negate`, but an `expression` is a tree with no single operator, so the path space
+stops being uniform exactly when the domain grows. `POST /calculations` also names a
+resource where `POST /add` names a verb — the single endpoint is the more RESTful
+reading. And under ADR 7 one endpoint plus a discriminated union gives the generated
+client an exhaustively-checkable operator, which four functions would not. The
+requirement reads as "expose an API for the operations", and all four are enumerated
+in the spec's `Operator` enum.
+
+### 19. Save the session
+> save the session into docs/prompts following convention
+
+Extended this record with §12–§18 and refreshed the outcome summary. Sections after
+§7 sit beyond the original save-the-session turn because the session continued past
+it; the record stays chronological rather than being reordered to hide that.
