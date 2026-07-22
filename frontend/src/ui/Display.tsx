@@ -12,27 +12,42 @@ type Props = Readonly<{
 
 export const Display = ({ session, decimals, exact, onToggleExact }: Props) => {
   const failure = session.status.status === 'failed' ? session.status.error : undefined
+  const value = valueOf(session, decimals, exact)
 
   return (
-    <div className="flex flex-col items-end gap-1 px-2 pt-4 pb-6">
-      <p aria-label="expression" className="min-h-7 text-right text-lg text-neutral-400 tabular-nums sm:text-xl">
+    <div className="flex flex-col items-end gap-1 px-2 pt-4 pb-5">
+      <p
+        aria-label="expression"
+        className="min-h-7 w-full truncate text-right text-lg text-neutral-400 tabular-nums sm:text-xl"
+      >
         {expressionOf(session, decimals)}
       </p>
       <button
         type="button"
         aria-label="value"
         onClick={onToggleExact}
-        className="max-w-full cursor-pointer truncate text-right text-5xl font-light text-white tabular-nums sm:text-6xl"
+        className={`w-full cursor-pointer truncate text-right font-light text-white tabular-nums ${sizeFor(value)}`}
       >
-        {valueOf(session, decimals, exact)}
+        {value}
       </button>
-      {failure !== undefined && (
-        <p role="alert" className="text-right text-sm text-amber-400">
-          {failure.message}
-        </p>
-      )}
+      {/* Reserved whether or not it is filled, so a failure never moves the keypad. */}
+      <div className="min-h-5">
+        {failure !== undefined && (
+          <p role="alert" className="text-right text-sm text-amber-400">
+            {failure.message}
+          </p>
+        )}
+      </div>
     </div>
   )
+}
+
+/** A long value shrinks to fit rather than being cut off, the way a calculator's does. */
+const sizeFor = (value: string): string => {
+  if (value.length <= 9) return 'text-6xl'
+  if (value.length <= 12) return 'text-5xl'
+  if (value.length <= 17) return 'text-4xl'
+  return 'text-3xl'
 }
 
 /**
