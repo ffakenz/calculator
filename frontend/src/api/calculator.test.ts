@@ -2,9 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import fc from 'fast-check'
 
 import { calculatorAt, CONTRACT_CODES } from './calculator'
-import { enumOf } from '../../test/contract'
+import { enumOf, patternOf } from '../../test/contract'
 
 const codes = [...enumOf('ErrorCode'), 'UNREACHABLE']
+const results = patternOf('RationalString')
 
 // Every way an exchange can go wrong, including ways the contract forbids — because
 // a client that only survives well-formed answers is not total.
@@ -56,8 +57,10 @@ describe('the calculator port', () => {
           left: '1',
           right: '2',
         })
+        // A success is only a success if it carries a result the contract could have
+        // sent — this value is fed straight back as the next operand.
         if (outcome.ok) {
-          expect(typeof outcome.result).toBe('string')
+          expect(outcome.result).toMatch(results)
         } else {
           expect(codes).toContain(outcome.error.code)
         }

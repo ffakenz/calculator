@@ -1,6 +1,7 @@
 import createClient from 'openapi-fetch'
 
 import type { components, paths } from './schema'
+import { parseRational } from '../domain/rational'
 import type { ErrorCode, Outcome } from '../domain/outcome'
 
 type Calculation = components['schemas']['BinaryOperation']
@@ -47,7 +48,11 @@ export const calculatorAt = (baseUrl: string): Calculator => {
 
 const readOutcome = (body: unknown): Outcome => {
   if (!isRecord(body)) return unintelligible()
-  if (body.ok === true && typeof body.result === 'string') return { ok: true, result: body.result }
+  // The result is not merely a string: it is fed straight back as the next operand
+  // (ADR 10), so a success that does not parse as a number is not a success.
+  if (body.ok === true && typeof body.result === 'string' && parseRational(body.result).some) {
+    return { ok: true, result: body.result }
+  }
   if (body.ok === false && isRecord(body.error)) {
     const { code, message } = body.error
     if (isContractCode(code) && typeof message === 'string') return { ok: false, error: { code, message } }
