@@ -1,3 +1,7 @@
 # This repository tracks its own .claude/ assets (skills, agents).
 # The user's global gitignore excludes `.claude` everywhere; re-include it here.
 !.claude/
+
+# Go build and coverage artifacts. Fuzz seed corpora under testdata/ are tracked.
+backend/coverage.out
+backend/calculator
