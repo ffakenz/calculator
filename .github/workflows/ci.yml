@@ -5,7 +5,7 @@ on:
   pull_request:
 
 jobs:
-  backend:
+  gate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -14,8 +14,20 @@ jobs:
         with:
           go-version-file: backend/go.mod
 
-      # The same gate a commit passes locally: build, gofmt, vet, the test-only
-      # dependency check, and the tests. GOEXPERIMENT=jsonv2 comes from the Makefile.
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # The same gate a commit passes locally: the backend built, gofmt'd, vetted,
+      # its test-only dependency checked and its tests run; the frontend's generated
+      # client checked against the contract, type-checked and tested.
+      # GOEXPERIMENT=jsonv2 comes from the Makefile.
       - run: make ci
 
       - run: make backend-cover
+
+      - run: make frontend-cover
+
+      - run: make frontend-build

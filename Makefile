@@ -1,4 +1,5 @@
 BACKEND := backend
+FRONTEND := frontend
 
 # encoding/json/v2 is behind a build experiment: the boundary decodes with it,
 # so every go invocation here needs the flag or the build fails to compile.
@@ -9,9 +10,12 @@ IMAGE := calculator-backend
 PORT ?= 8080
 
 .PHONY: ci backend-build backend-fmt backend-vet backend-deps backend-test backend-cover \
-        backend-run backend-image backend-image-run
+        backend-run backend-image backend-image-run \
+        frontend-install frontend-client frontend-check frontend-test frontend-cover \
+        frontend-build frontend-dev
 
-ci: backend-build backend-fmt backend-vet backend-deps backend-test
+ci: backend-build backend-fmt backend-vet backend-deps backend-test \
+    frontend-client frontend-check frontend-test
 
 backend-build:
 	cd $(BACKEND) && go build ./...
@@ -46,3 +50,34 @@ backend-image:
 
 backend-image-run: backend-image
 	docker run --rm -p $(PORT):8080 $(IMAGE):latest
+
+# Installing is a file target rather than a command: a fresh clone installs once,
+# and every later run is a no-op until the lockfile moves.
+frontend-install: $(FRONTEND)/node_modules
+
+$(FRONTEND)/node_modules: $(FRONTEND)/package-lock.json
+	cd $(FRONTEND) && npm ci
+	@touch $@
+
+# ADR 7: the client is generated from the contract and never hand-edited, so
+# regenerating it must change nothing. If it does, the checked-in artifact has
+# drifted from docs/api-spec.yml, and that fails the build rather than review.
+frontend-client: $(FRONTEND)/node_modules
+	@cd $(FRONTEND) && npm run --silent generate:api >/dev/null
+	@[ -z "$$(git status --porcelain -- $(FRONTEND)/src/api/schema.d.ts)" ] || \
+		{ echo "the generated API client does not match the contract: commit $(FRONTEND)/src/api/schema.d.ts"; exit 1; }
+
+frontend-check: $(FRONTEND)/node_modules
+	cd $(FRONTEND) && npm run lint
+
+frontend-test: $(FRONTEND)/node_modules
+	cd $(FRONTEND) && npm test
+
+frontend-cover: $(FRONTEND)/node_modules
+	cd $(FRONTEND) && npm run coverage
+
+frontend-build: $(FRONTEND)/node_modules
+	cd $(FRONTEND) && npm run build
+
+frontend-dev: $(FRONTEND)/node_modules
+	cd $(FRONTEND) && npm run dev
