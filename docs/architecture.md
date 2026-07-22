@@ -12,9 +12,9 @@ wrapped by adapters that reach it only through ports (ADR 8).
 flowchart TB
   subgraph FE["Frontend — React + TypeScript"]
     direction TB
-    UI["Input and advisory validation"]
-    FClient["Generated API client (ADR 7)"]
-    FDisp["Result display — exact rational → N decimals + …"]
+    UI["Keypad → pure key-fold<br/>reduce(session, key) → command (ADR 11)"]
+    FClient["Generated API client behind a port (ADR 7)"]
+    FDisp["Display — exact rational → N decimals + …"]
     UI --> FClient --> FDisp
   end
 
@@ -50,8 +50,11 @@ composable and independently testable (ADR 8); the detail and invariants live in
 
 ## The frontend in brief
 
-An input/editor, advisory validation that mirrors the contract, the generated API
-client, and the result display that owns display precision — detail in
+A physical calculator's keypad over a stateless endpoint. Keys fold into a session —
+pure, total, describing the calculation to send rather than sending it (ADR 11) — the
+generated client is the only thing on the wire, and the display owns display precision
+(ADR 6). Because a result is a legal operand (ADR 10), the chain the fold assembles
+stays exact from the first keypress to the last. Detail in
 [frontend/docs/architecture.md](../frontend/docs/architecture.md).
 
 ## Key decisions
@@ -67,6 +70,7 @@ client, and the result display that owns display precision — detail in
 | Hexagonal layering | [8](adr/0008-hexagonal-architecture.md) | backend architecture |
 | Contract enforced by schema validation | [9](adr/0009-schema-validation-in-the-contract-tests.md) | backend architecture, overview |
 | Every result is a valid operand | [10](adr/0010-every-result-is-a-valid-operand.md) | api-spec.yml, backend architecture |
+| The calculator session as a pure key-fold | [11](adr/0011-the-calculator-session-as-a-pure-key-fold.md) | frontend architecture |
 
 The result crosses as an exact rational (ADR 6); how many decimals to render is the
 frontend's decision, and the endpoint never rounds. Operands admit that same spelling,
