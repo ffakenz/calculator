@@ -47,21 +47,3 @@ func ParseOperator(name string) (Operator, bool) {
 	}
 	return nil, false
 }
-
-// Calculation is the operation union, likewise sealed. v1 ships the binary
-// variant; unary and expression join it as further implementations.
-type Calculation interface {
-	evaluate() (Number, Failure, bool)
-}
-
-type binary struct {
-	operator Operator
-	left     Number
-	right    Number
-}
-
-func NewBinary(operator Operator, left, right Number) Calculation {
-	return binary{operator: operator, left: left, right: right}
-}
-
-func (b binary) evaluate() (Number, Failure, bool) { return b.operator.apply(b.left, b.right) }
