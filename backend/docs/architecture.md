@@ -1,6 +1,6 @@
 # Backend Architecture
 
-Hexagonal — ports and adapters (ADR 10). A pure **core** (domain and application) sits
+Hexagonal — ports and adapters (ADR 8). A pure **core** (domain and application) sits
 at the centre and depends on nothing outside itself; adapters reach it only through
 ports, and dependencies point inward. Raw input becomes a `Number` only at the edge
 (ADR 5); nothing inward sees `big.Rat` or HTTP.
@@ -17,7 +17,7 @@ renders whatever comes back.
 Translate at the boundary: strict-decode the request DTO (`encoding/json` +
 `DisallowUnknownFields`) into the domain operation, parsing each decimal-string operand
 into a `Number`; encode the result-or-error into the response DTO; map the outcome to a
-status — `MALFORMED_INPUT` → `400`, success and `DIVISION_BY_ZERO` → `200` (ADRs 3–5, 9).
+status — `MALFORMED_INPUT` → `400`, success and `DIVISION_BY_ZERO` → `200` (ADRs 3–6).
 - *Invariants:* parse, don't validate — an unknown `kind`/field/operator or a
   non-numeric operand never becomes a value, it becomes `MALFORMED_INPUT`; the two
   grammars meet here — decimal strings in, an exact rational string out.
@@ -26,7 +26,7 @@ status — `MALFORMED_INPUT` → `400`, success and `DIVISION_BY_ZERO` → `200`
 The use case "evaluate a calculation": take a validated operation, return a typed
 result-or-error by invoking the evaluator. Pure orchestration — no I/O, no HTTP.
 - *Invariant:* the inbound port is a small interface; the handling adapter depends on
-  it, not the reverse (ADRs 6, 10).
+  it, not the reverse (ADR 8).
 
 ### Domain — the pure kernel
 - **Operation union** — `{ kind: "binary", … }` (ADR 2), an enum-tagged discriminated
@@ -45,7 +45,7 @@ result-or-error by invoking the evaluator. Pure orchestration — no I/O, no HTT
 No adapter in v1: the basic calculator is stateless, so nothing is stored. The port is
 the named seam for ADR 2's effect shell — an accumulator or history that folds
 operations over a stored value — and the core will depend on the interface, never a
-concrete store (ADR 10).
+concrete store (ADR 8).
 
 ## Testing
 
@@ -55,6 +55,6 @@ isolation — the domain and service without HTTP, the handler against a fake se
 future repository adapter against the port's contract. No test-only hooks reach
 production paths; the ports are the seams.
 
-Stack and dependency rationale: [ADR 6](../../docs/adr/0006-backend-technology-stack.md);
-the layering: [ADR 10](../../docs/adr/0010-hexagonal-architecture.md). The wire contract
-is [`docs/api-spec.yml`](../../docs/api-spec.yml).
+Stack and dependency rationale: [backend overview](overview.md); the layering:
+[ADR 8](../../docs/adr/0008-hexagonal-architecture.md). The wire contract is
+[`docs/api-spec.yml`](../../docs/api-spec.yml).
