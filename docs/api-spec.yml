@@ -7,7 +7,7 @@ info:
     One endpoint evaluates one calculation (ADR 2) over exact rational numbers
     (ADR 3) and returns a result-or-error union (ADRs 4–5). This document is the
     single source of truth for the HTTP contract; the frontend's TypeScript client
-    is generated from it, never hand-written (ADR 8).
+    is generated from it, never hand-written (ADR 7).
 servers:
   - url: /api/v1
     description: Version 1, mounted under /api/v1.
@@ -120,7 +120,7 @@ components:
     RationalString:
       type: string
       description: |
-        A result as an exact rational in lowest terms (ADR 9): an integer, or
+        A result as an exact rational in lowest terms (ADR 6): an integer, or
         numerator/denominator with a positive denominator. Lossless — a
         non-terminating value like 22/7 has no finite decimal, so the wire carries
         the fraction and the frontend renders the decimal.
