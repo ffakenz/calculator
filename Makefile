@@ -11,11 +11,11 @@ PORT ?= 8080
 
 .PHONY: ci backend-build backend-fmt backend-vet backend-deps backend-test backend-cover \
         backend-run backend-image backend-image-run \
-        frontend-install frontend-client frontend-check frontend-test frontend-cover \
-        frontend-build frontend-dev
+        frontend-install frontend-client frontend-check frontend-deps frontend-test \
+        frontend-cover frontend-build frontend-dev
 
 ci: backend-build backend-fmt backend-vet backend-deps backend-test \
-    frontend-client frontend-check frontend-test
+    frontend-client frontend-check frontend-deps frontend-test
 
 backend-build:
 	cd $(BACKEND) && go build ./...
@@ -69,6 +69,12 @@ frontend-client: $(FRONTEND)/node_modules
 
 frontend-check: $(FRONTEND)/node_modules
 	cd $(FRONTEND) && npm run lint
+
+# fast-check is a property-testing tool and nothing more, so it must never reach what
+# ships. The built bundle is the check — the frontend's answer to backend-deps.
+frontend-deps: frontend-build
+	@! grep -rqi 'fast-check' $(FRONTEND)/dist/assets/ || \
+		{ echo "fast-check reached the shipped bundle; it is a test-only dependency"; exit 1; }
 
 frontend-test: $(FRONTEND)/node_modules
 	cd $(FRONTEND) && npm test

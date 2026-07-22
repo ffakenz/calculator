@@ -38,7 +38,12 @@ type Pending = { readonly left: string; readonly operator: Operator }
 export type Session = Readonly<{
   display: Showing
   pending: Option<Pending>
-  repeat: Option<{ readonly operator: Operator; readonly right: string }>
+  /**
+   * The last calculation equals settled, kept whole: its operator and right operand
+   * are what a second equals replays, and all three parts are what the display shows
+   * on the line above the result.
+   */
+  repeat: Option<Calculation>
   status: Status
 }>
 
@@ -142,13 +147,13 @@ const settle = (session: Session): Step => {
   const right = current(session)
   if (session.pending.some) {
     const { left, operator } = session.pending.value
-    return send({ ...session, repeat: some({ operator, right }) }, calculation(operator, left, right), {
-      then: 'settle',
-    })
+    const settled = calculation(operator, left, right)
+    return send({ ...session, repeat: some(settled) }, settled, { then: 'settle' })
   }
   if (session.repeat.some) {
     const { operator, right: remembered } = session.repeat.value
-    return send(session, calculation(operator, right, remembered), { then: 'settle' })
+    const replayed = calculation(operator, right, remembered)
+    return send({ ...session, repeat: some(replayed) }, replayed, { then: 'settle' })
   }
   return quiet(session)
 }

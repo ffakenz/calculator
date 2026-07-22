@@ -29,5 +29,3 @@ jobs:
       - run: make backend-cover
 
       - run: make frontend-cover
-
-      - run: make frontend-build
