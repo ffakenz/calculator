@@ -1,4 +1,4 @@
-# 8. OpenAPI as the Contract Source; Generated TypeScript Client
+# 7. OpenAPI as the Contract Source; Generated TypeScript Client
 
 ## Status
 
@@ -20,7 +20,8 @@ single thing both obey.
 - The frontend's TypeScript client — request and response types and the typed
   `fetch` call — is **generated from that spec, never hand-written**. Generator:
   `openapi-typescript` (types) with `openapi-fetch` (a small typed `fetch` wrapper
-  driven by those types), approved as a dependency (ADR 7).
+  driven by those types), approved as a dependency (see the
+  [frontend overview](../../frontend/docs/overview.md)).
 - The generated file is a **build artifact**: reviewed, regenerated from the spec,
   and never edited by hand.
 - The backend enforces the same contract at its boundary (strict decode, ADR 5). The
