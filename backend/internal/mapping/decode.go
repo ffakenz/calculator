@@ -16,9 +16,9 @@ type calculationRequest struct {
 	Right    string `json:"right"`
 }
 
-// Decode is where raw input becomes a calculation. encoding/json/v2 matches
-// field names case-sensitively and rejects unknown members, so an absent field
-// arrives as "" and dies in the smart constructor it is handed to.
+// Decode is where raw input becomes a calculation. Field names match
+// case-sensitively and unknown members are rejected, so an absent field arrives
+// as "" and dies in the smart constructor it is handed to.
 func Decode(body io.Reader) (domain.Calculation, domain.Failure, bool) {
 	var request calculationRequest
 	if err := jsonv2.UnmarshalRead(body, &request, jsonv2.RejectUnknownMembers(true)); err != nil {

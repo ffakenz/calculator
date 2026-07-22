@@ -11,8 +11,8 @@ import (
 const (
 	calculationsPath = "/api/v1/calculations"
 
-	// A calculation is four short strings. Anything larger is not one, and
-	// unbounded operands would buy arbitrary arithmetic with one request.
+	// A calculation is four short strings; a larger body is not one. The bound
+	// caps the arithmetic a single request can buy.
 	maxRequestBytes = 64 << 10
 )
 

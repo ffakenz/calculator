@@ -35,9 +35,7 @@ var (
 	// failure of the contract itself, before any handler is exercised.
 	contract = mustLoadContract()
 
-	// route is built directly from the document rather than through
-	// routers/gorillamux: one path and one method do not justify importing a
-	// router into a service that deliberately has none (ADR 9).
+	// route pairs the endpoint with the operation openapi3filter validates against.
 	route = mustFindRoute(contract)
 )
 
@@ -66,8 +64,7 @@ func mustFindRoute(document *openapi3.T) *routers.Route {
 	}
 }
 
-// conforms validates an exchange against the whole schema — every constraint in
-// the document, not the subset someone remembered to assert.
+// conforms validates an exchange against every constraint the document expresses.
 func conforms(t *testing.T, request *http.Request, recorder *httptest.ResponseRecorder) error {
 	t.Helper()
 	input := &openapi3filter.ResponseValidationInput{
@@ -234,9 +231,8 @@ func TestDecodingIsStrict(t *testing.T) {
 	}
 }
 
-// The spec names its fields exactly; a case variant is a different name, and
-// encoding/json's case-insensitive struct matching would otherwise accept one —
-// or let it overwrite the field it shadows.
+// The spec names its fields exactly, so a case variant is a different name and
+// matches no field the contract defines.
 func TestFieldNamesAreMatchedExactly(t *testing.T) {
 	for _, field := range requiredOf(t, "BinaryOperation") {
 		for _, variant := range []string{strings.ToUpper(field), capitalize(field)} {
@@ -304,8 +300,8 @@ func TestOnlyTheSpecifiedMethodIsServed(t *testing.T) {
 	}
 }
 
-// Arbitrary bytes in, a conforming response out — every iteration checked
-// against the whole schema, not a hand-written shape assertion (ADR 9).
+// Arbitrary bytes in, a conforming response out — every iteration validated
+// against the schema.
 func FuzzHandler(f *testing.F) {
 	for _, seed := range []string{
 		`{"kind":"binary","operator":"add","left":"0.1","right":"0.2"}`,

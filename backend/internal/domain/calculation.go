@@ -1,7 +1,7 @@
 package domain
 
-// Calculation is the operation union, sealed like Operator. v1 ships the binary
-// variant; unary and expression join it as further implementations.
+// Calculation is the operation union, sealed like Operator: binary is its only
+// inhabitant, so a calculation is an operator and exactly two operands.
 type Calculation interface {
 	evaluate() (Number, Failure, bool)
 }
@@ -18,9 +18,8 @@ func NewBinary(operator Operator, left, right Number) Calculation {
 
 func (b binary) evaluate() (Number, Failure, bool) { return b.operator.apply(b.left, b.right) }
 
-// Evaluate folds a calculation into a number or a typed domain failure. Each
-// variant supplies its own case, so widening operands to sub-expressions later
-// makes the fold recursive without reshaping it.
+// Evaluate folds a calculation into a number or a typed domain failure; each
+// variant supplies its own case.
 func Evaluate(calculation Calculation) (Number, Failure, bool) {
 	return calculation.evaluate()
 }
