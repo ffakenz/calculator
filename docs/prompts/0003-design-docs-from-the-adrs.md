@@ -9,14 +9,16 @@ turns the five accepted ADRs into the project's design docs — and records the 
 decisions those docs forced into the open. The prompts below are the user's, in
 order, each with a note on what it produced.
 
-**Outcome:** Four new ADRs — [6](../adr/0006-backend-technology-stack.md) and
-[7](../adr/0007-frontend-technology-stack.md) (the backend and frontend stacks),
-[8](../adr/0008-openapi-as-the-contract-source.md) (OpenAPI as the contract source,
-with a generated TypeScript client), and
-[9](../adr/0009-result-representation-and-display-precision.md) (exact-rational
-results and the frontend's display precision) — alongside the architecture overview
-with a Mermaid diagram, the OpenAPI 3.1 spec, and per-layer overview and architecture
-docs. The basic calculator ships `+ − × ÷` over exact rationals.
+**Outcome:** The design docs — the architecture overview with a Mermaid diagram, the
+OpenAPI 3.1 spec, and per-layer overview and architecture docs — and the decisions
+behind them: the backend and frontend stacks (later folded into the
+[backend](../../backend/docs/overview.md) and
+[frontend](../../frontend/docs/overview.md) overviews; see
+[005](0005-folding-the-stacks-into-the-story.md)),
+[OpenAPI as the contract source](../adr/0007-openapi-as-the-contract-source.md) with a
+generated TypeScript client, and
+[result representation and display precision](../adr/0006-result-representation-and-display-precision.md).
+The basic calculator ships `+ − × ÷` over exact rationals.
 
 ---
 
@@ -52,6 +54,6 @@ rational (`1/3`, `5`, `-7/2`), lossless per
 the two grammars differ on purpose. Made display precision the frontend's:
 `VITE_DISPLAY_DECIMALS` decimal places, default 2, truncated with a `…` marker and
 the exact fraction on toggle. Approved the frontend stack — Vite, Vitest, React
-Testing Library, `openapi-typescript`, `openapi-fetch` — plus Tailwind CSS. Wrote
-ADRs 6–9, the architecture overview and OpenAPI spec, the per-layer docs, and this
+Testing Library, `openapi-typescript`, `openapi-fetch` — plus Tailwind CSS. Wrote the
+new ADRs, the architecture overview and OpenAPI spec, the per-layer docs, and this
 record; committed each file with a single-line `docs:` message.
