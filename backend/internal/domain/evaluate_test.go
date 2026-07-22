@@ -1,7 +1,6 @@
 package domain_test
 
 import (
-	"errors"
 	"math/rand"
 	"reflect"
 	"testing"
@@ -91,20 +90,22 @@ func TestDivisionInvertsMultiplicationAwayFromZero(t *testing.T) {
 
 func TestDivisionByZeroIsATypedDomainFailure(t *testing.T) {
 	fails := func(a anyNumber) bool {
-		_, err := domain.Evaluate(domain.NewBinary(divide, a.n, zero))
-		return code(err) == domain.DivisionByZero
+		_, failure, isResult := domain.Evaluate(domain.NewBinary(divide, a.n, zero))
+		return !isResult && failure.Code == domain.DivisionByZero
 	}
 	check(t, fails)
 }
 
 func TestEvaluationIsTotalAndReferentiallyTransparent(t *testing.T) {
 	total := func(c anyCalculation) bool {
-		first, firstErr := domain.Evaluate(c.c)
-		second, secondErr := domain.Evaluate(c.c)
-		if firstErr != nil {
-			return code(firstErr) == domain.DivisionByZero && code(secondErr) == domain.DivisionByZero
+		first, firstFailure, firstIsResult := domain.Evaluate(c.c)
+		second, secondFailure, secondIsResult := domain.Evaluate(c.c)
+		if !firstIsResult {
+			return !secondIsResult &&
+				firstFailure.Code == domain.DivisionByZero &&
+				secondFailure.Code == domain.DivisionByZero
 		}
-		return secondErr == nil && first.String() == second.String()
+		return secondIsResult && first.String() == second.String()
 	}
 	check(t, total)
 }
@@ -122,12 +123,12 @@ func TestDecimalArithmeticIsExact(t *testing.T) {
 		{"0.3", subtract, "0.1", "1/5"},
 	}
 	for _, calculation := range exact {
-		result, err := domain.Evaluate(
+		result, failure, isResult := domain.Evaluate(
 			domain.NewBinary(calculation.operator, number(calculation.left), number(calculation.right)),
 		)
-		if err != nil || result.String() != calculation.expected {
+		if !isResult || result.String() != calculation.expected {
 			t.Errorf("%s ? %s = %q (%v), want %q",
-				calculation.left, calculation.right, result.String(), err, calculation.expected)
+				calculation.left, calculation.right, result.String(), failure, calculation.expected)
 		}
 	}
 }
@@ -140,22 +141,14 @@ func check(t *testing.T, property any) {
 }
 
 func apply(o domain.Operator, left, right domain.Number) domain.Number {
-	result, err := domain.Evaluate(domain.NewBinary(o, left, right))
-	if err != nil {
-		panic(err)
+	result, failure, isResult := domain.Evaluate(domain.NewBinary(o, left, right))
+	if !isResult {
+		panic(failure)
 	}
 	return result
 }
 
 func same(a, b domain.Number) bool { return a.String() == b.String() }
-
-func code(err error) domain.ErrorCode {
-	var failure domain.Failure
-	if !errors.As(err, &failure) {
-		return ""
-	}
-	return failure.Code
-}
 
 func operator(name string) domain.Operator {
 	o, ok := domain.ParseOperator(name)

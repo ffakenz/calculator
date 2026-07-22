@@ -1,14 +1,20 @@
 package handling
 
 import (
-	"encoding/json"
+	"io"
 	"net/http"
 
 	"github.com/ffakenz/calculator/backend/internal/mapping"
 	"github.com/ffakenz/calculator/backend/internal/service"
 )
 
-const calculationsPath = "/api/v1/calculations"
+const (
+	calculationsPath = "/api/v1/calculations"
+
+	// A calculation is four short strings. Anything larger is not one, and
+	// unbounded operands would buy arbitrary arithmetic with one request.
+	maxRequestBytes = 64 << 10
+)
 
 func NewHandler(calculator service.Calculator) http.Handler {
 	mux := http.NewServeMux()
@@ -18,18 +24,22 @@ func NewHandler(calculator service.Calculator) http.Handler {
 			writer.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		status, response := calculate(calculator, request)
+		status, response := calculate(calculator, http.MaxBytesReader(writer, request.Body, maxRequestBytes))
 		writer.Header().Set("Content-Type", "application/json")
 		writer.WriteHeader(status)
-		_ = json.NewEncoder(writer).Encode(response)
+		_ = mapping.Encode(writer, response)
 	})
 	return mux
 }
 
-func calculate(calculator service.Calculator, request *http.Request) (int, mapping.Response) {
-	calculation, err := mapping.Decode(request.Body)
-	if err != nil {
-		return mapping.RenderError(err)
+func calculate(calculator service.Calculator, body io.Reader) (int, mapping.Response) {
+	calculation, failure, isCalculation := mapping.Decode(body)
+	if !isCalculation {
+		return mapping.RenderFailure(failure)
 	}
-	return mapping.Render(calculator.Evaluate(calculation))
+	result, failure, isResult := calculator.Evaluate(calculation)
+	if !isResult {
+		return mapping.RenderFailure(failure)
+	}
+	return mapping.RenderResult(result)
 }

@@ -1,7 +1,8 @@
 package mapping
 
 import (
-	"errors"
+	"encoding/json"
+	"io"
 	"net/http"
 
 	"github.com/ffakenz/calculator/backend/internal/domain"
@@ -41,27 +42,18 @@ type errorBody struct {
 	Message string           `json:"message"`
 }
 
-func Render(result domain.Number, err error) (int, Response) {
-	if err != nil {
-		return RenderError(err)
-	}
+func RenderResult(result domain.Number) (int, Response) {
 	response := successResponse{OK: true, Result: result.String()}
 	return response.status(), response
 }
 
-func RenderError(err error) (int, Response) {
-	failure := asFailure(err)
+func RenderFailure(failure domain.Failure) (int, Response) {
 	response := errorResponse{OK: false, Error: errorBody{Code: failure.Code, Message: failure.Message}}
 	return response.status(), response
 }
 
-// asFailure classifies what reaches this boundary: our own typed failures pass
-// through, and anything else came from reading raw input, which is malformed by
-// definition — its own message is not for people to read.
-func asFailure(err error) domain.Failure {
-	var failure domain.Failure
-	if errors.As(err, &failure) {
-		return failure
-	}
-	return domain.Failure{Code: domain.MalformedInput, Message: "body is not a calculation"}
+// Encode writes the response body. The wire format belongs to this layer, so the
+// adapter above writes bytes and a status and nothing else.
+func Encode(writer io.Writer, response Response) error {
+	return json.NewEncoder(writer).Encode(response)
 }
