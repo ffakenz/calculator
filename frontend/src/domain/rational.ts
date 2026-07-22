@@ -19,7 +19,10 @@ const TRUNCATION_MARKER = '…'
 export const parseRational = (text: string): Option<Rational> => {
   const spelling = operandGrammar.exec(text)
   if (spelling === null) return none
-  const [, whole = '', fraction, denominator] = spelling
+  const [, whole, fraction, denominator] = spelling
+  // The grammar makes the first group mandatory, so this cannot be missing — and if
+  // it ever were, the honest answer is "not a number", not a silently invented zero.
+  if (whole === undefined) return none
   if (denominator !== undefined) return some(ratio(BigInt(whole), BigInt(denominator)))
   if (fraction === undefined) return some(ratio(BigInt(whole), 1n))
   // "-3.5" is -35/10: the sign distributes over the concatenated digits, so the
