@@ -273,11 +273,11 @@ make backend-cover    # coverage report
 cd backend && go test ./internal/handling -run '^$' -fuzz FuzzHandler -fuzztime 30s
 ```
 
-**97.9%** of the four layers, **83.3%** of the module. The difference is
+**97.1%** of the four layers, **83.6%** of the module. The difference is
 `cmd/calculator` — the composition root, which reads two environment variables and
 wires a server, and whose test would restate a config value rather than prove
-anything. Within the layers only two statements are uncovered, both guards that
-cannot be reached on purpose: the parse that the operand grammar has already
+anything. Within the layers only three statements are uncovered, all guards that
+cannot be reached on purpose: the two parses the operand grammar has already
 guaranteed, and the status for an error code this service does not define. Each is
 commented where it sits.
 
