@@ -100,9 +100,9 @@ func TestSpecKindIsTheOnlyAcceptedDiscriminant(t *testing.T) {
 
 func TestOperandsAreAcceptedExactlyOnTheSpecPattern(t *testing.T) {
 	grammar := regexp.MustCompile(contract.scalar(t, decimalRegex))
-	agrees := func(operand maybeDecimal) bool {
-		status, body := post(t, canonical(t, binaryRequest(t, "add", string(operand), "1")))
-		if grammar.MatchString(string(operand)) {
+	agrees := func(left, right maybeDecimal) bool {
+		status, body := post(t, canonical(t, binaryRequest(t, "add", string(left), string(right))))
+		if grammar.MatchString(string(left)) && grammar.MatchString(string(right)) {
 			return status == http.StatusOK
 		}
 		return status == http.StatusBadRequest && errorCode(t, body) == "MALFORMED_INPUT"
@@ -167,6 +167,55 @@ func TestDecodingIsStrict(t *testing.T) {
 	}
 }
 
+// The spec names its fields exactly; a case variant is a different name, and
+// encoding/json's case-insensitive struct matching would otherwise accept one —
+// or let it overwrite the field it shadows.
+func TestFieldNamesAreMatchedExactly(t *testing.T) {
+	required := contract.list(t, "components.schemas.BinaryOperation.required")
+	for _, field := range required {
+		for _, variant := range []string{strings.ToUpper(field), capitalize(field)} {
+			if variant == field {
+				continue
+			}
+			renamed := binaryRequest(t, "add", "6", "3")
+			renamed[variant] = renamed[field]
+			delete(renamed, field)
+			status, body := post(t, canonical(t, renamed))
+			if status != http.StatusBadRequest || errorCode(t, body) != "MALFORMED_INPUT" {
+				t.Errorf("%q renamed to %q: status %d, body %s", field, variant, status, body)
+			}
+
+			shadowed := binaryRequest(t, "add", "6", "3")
+			shadowed[variant] = "999"
+			status, body = post(t, canonical(t, shadowed))
+			if status != http.StatusBadRequest || errorCode(t, body) != "MALFORMED_INPUT" {
+				t.Errorf("%q shadowed by %q: status %d, body %s", field, variant, status, body)
+			}
+		}
+	}
+}
+
+func TestResponsesCarryTheSpecifiedMediaType(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
+		declared := contract.children(t, response(t, status)+".content")
+		if len(declared) != 1 {
+			t.Fatalf("%d declares %d media types; this test assumes one", status, len(declared))
+		}
+		body := canonical(t, binaryRequest(t, "add", "6", "3"))
+		if status == http.StatusBadRequest {
+			body = "not a calculation"
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, endpoint(t), strings.NewReader(body)))
+		if recorder.Code != status {
+			t.Fatalf("status %d, want %d", recorder.Code, status)
+		}
+		if got := recorder.Header().Get("Content-Type"); got != declared[0] {
+			t.Errorf("%d: Content-Type %q, want %q", status, got, declared[0])
+		}
+	}
+}
+
 func TestResponsesCarryExactlyTheSpecifiedKeys(t *testing.T) {
 	_, body := post(t, canonical(t, binaryRequest(t, "add", "6", "3")))
 	success := decode(t, body)
@@ -202,14 +251,28 @@ func TestReachableErrorCodesAreExactlyTheSpecEnum(t *testing.T) {
 }
 
 func TestOnlyTheSpecifiedMethodIsServed(t *testing.T) {
-	declared := contract.children(t, "paths."+specPathKey(t))
-	if !reflect.DeepEqual(declared, []string{"post"}) {
-		t.Fatalf("spec declares operations %v; this test assumes only post", declared)
+	served := contract.children(t, "paths."+specPathKey(t))
+	if !reflect.DeepEqual(served, []string{"post"}) {
+		t.Fatalf("spec declares operations %v; this test assumes only post", served)
 	}
+	refused := http.StatusMethodNotAllowed
+	if !contains(contract.children(t, "paths."+specPathKey(t)+".post.responses"), strconv.Itoa(refused)) {
+		t.Fatalf("spec does not declare %d for an unserved method", refused)
+	}
+	allowed := contract.scalar(t, response(t, refused)+".headers.Allow.schema.const")
+
 	body := canonical(t, binaryRequest(t, "add", "6", "3"))
 	for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodPatch, http.MethodDelete} {
-		if status, _ := send(t, method, body); status != http.StatusMethodNotAllowed {
-			t.Errorf("%s: status %d, want 405", method, status)
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(method, endpoint(t), strings.NewReader(body)))
+		if recorder.Code != refused {
+			t.Errorf("%s: status %d, want %d", method, recorder.Code, refused)
+		}
+		if got := recorder.Header().Get("Allow"); got != allowed {
+			t.Errorf("%s: Allow %q, want %q", method, got, allowed)
+		}
+		if recorder.Body.Len() != 0 {
+			t.Errorf("%s: body %s, want none", method, recorder.Body.Bytes())
 		}
 	}
 }
@@ -260,9 +323,14 @@ func requestExamples(t *testing.T) string {
 	return "paths." + specPathKey(t) + ".post.requestBody.content.application/json.examples"
 }
 
+func response(t *testing.T, status int) string {
+	t.Helper()
+	return "paths." + specPathKey(t) + ".post.responses." + strconv.Itoa(status)
+}
+
 func responseExamples(t *testing.T, status int) string {
 	t.Helper()
-	return "paths." + specPathKey(t) + ".post.responses." + strconv.Itoa(status) + ".content.application/json.examples"
+	return response(t, status) + ".content.application/json.examples"
 }
 
 func send(t *testing.T, method, body string) (int, []byte) {
@@ -328,6 +396,10 @@ func assertKeys(t *testing.T, object map[string]any, required []string) {
 	}
 }
 
+func capitalize(field string) string {
+	return strings.ToUpper(field[:1]) + field[1:]
+}
+
 func contains(values []string, value string) bool {
 	for _, candidate := range values {
 		if candidate == value {
@@ -356,8 +428,8 @@ func (maybeDecimal) Generate(r *rand.Rand, _ int) reflect.Value {
 	if r.Intn(2) == 0 {
 		return reflect.ValueOf(maybeDecimal(generateDecimal(r)))
 	}
-	alphabet := []byte("0123456789.-e/x ")
-	garbage := make([]byte, r.Intn(6))
+	alphabet := []rune("0123456789.-+eE/xX ٣一\t")
+	garbage := make([]rune, r.Intn(12))
 	for i := range garbage {
 		garbage[i] = alphabet[r.Intn(len(alphabet))]
 	}
