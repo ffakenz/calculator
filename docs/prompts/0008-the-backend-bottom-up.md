@@ -16,9 +16,10 @@ the fold evaluator, typed failures), `internal/service` (inbound port),
 the layer that failed), `internal/handling` (the `net/http` boundary), and
 `cmd/calculator`. Tests are properties over `testing/quick` plus two fuzz targets,
 and goldens that read [`api-spec.yml`](../api-spec.yml) *at test runtime* as their
-oracle. 97.7% statement coverage; `make ci` is the gate. Three drift experiments
+oracle. 98.9% statement coverage; `make ci` is the gate. Three drift experiments
 confirmed the goldens are live: changing an enum, a pattern, or a documented example
-in the spec each broke the build.
+in the spec each broke the build. A review round then caught a real defect the
+property suite had missed, and the [README](../../README.md) landed with it.
 
 ---
 
@@ -70,3 +71,37 @@ the operand grammar gate was caught by a property (`big.Rat` had quietly accepte
 `6897e5`), and three separate edits to `api-spec.yml` each failed the goldens. One
 gap the coverage report exposed — strict decoding rejected trailing content but
 nothing tested it — became its own assertion.
+
+### 4. The review round
+
+The [`code-reviewer`](../../.claude/agents/code-reviewer.md) agent found a **blocker
+the whole property suite had missed**: `encoding/json` matches object keys to struct
+fields *case-insensitively*, and `DisallowUnknownFields` only fires when no
+case-folded match exists. So `{"left":"6","right":"3","LEFT":"999"}` answered
+`{"ok":true,"result":"1002"}` — an extra field accepted where the contract says
+`additionalProperties: false`, and an operand overwritten by a name the request never
+legitimately used. The random `unknownName` generator had roughly a one-in-ten-million
+chance of ever drawing `LEFT`; the fix is a deterministic case-variant table driven by
+the spec's own `required` list, and `Decode` now reads the body as an exact set of
+named strings instead of into a struct. Reverting to the struct decoder now fails that
+test on all four fields, both as a rename and as a shadow.
+
+The review also drove three changes worth naming. **Failures stopped being Go
+`error`s**: the `error` interface admits any implementation, so the render layer had
+an `asFailure` fallback that guessed `MALFORMED_INPUT` for anything unrecognised —
+a server-side defect would have been reported as a client error, inflating the very
+signal [ADR 5](../adr/0005-calculation-over-http.md) protects. Returning
+`(Number, Failure, bool)` through the port made the guess unrepresentable and deleted
+the fallback. **The request body is now bounded** (64 KiB) with read and write
+timeouts: two 2M-digit operands had cost about seven seconds of CPU and a 6 MB
+response from one request. And **405 joined the spec** — the handler had always
+returned it, but an undocumented status is drift under
+[ADR 7](../adr/0007-openapi-as-the-contract-source.md), so the contract now declares
+it and the test derives both the status and the `Allow` header from there.
+
+Three smaller notes were accepted as recorded rather than fixed: `Number`'s
+by-value `big.Rat` shares backing arrays on copy, so the unenforced invariant is that
+no method may use an operand as an arithmetic destination; the nil-interface hazard on
+the sealed unions is unavoidable in Go and held off by constructor-only access; and
+`ParseDecimal`'s `SetString` check is unreachable but kept, since ignoring the flag
+would risk a nil dereference.

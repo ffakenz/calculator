@@ -83,8 +83,10 @@ Load-bearing; hold these everywhere (ADR 0003–0008).
   **exact rationals in lowest terms** (`^-?\d+(/[1-9]\d*)?$` — e.g. `"1/3"`, `"5"`,
   `"-7/2"`). The backend **never rounds**; display precision is the frontend's.
 - **One endpoint:** `POST /api/v1/calculations` (POST stands in for `QUERY`).
-  **Strict decode** (`encoding/json` + `DisallowUnknownFields`): unknown
-  `kind`/`operator`, missing field, or extra field → rejected at the boundary.
+  **Strict decode**: unknown `kind`/`operator`, missing field, or extra field →
+  rejected at the boundary. The body is read as an exact set of named strings, not
+  into a struct — `encoding/json` matches struct fields **case-insensitively**, so
+  `DisallowUnknownFields` alone would accept `LEFT` and let it overwrite `left`.
 - **Result-or-error union, fixed shape, variable status:** `{ ok: true, result }`
   | `{ ok: false, error: { code, message } }`.
 - **Exactly two error codes** (ADR 0004), string-only, the set grows but never
@@ -130,8 +132,10 @@ non-negotiable; hold them everywhere.
 - **Errors as types, not exceptions.** Model failure in the type system and
   return it. TypeScript: a `Result<T, E>` / discriminated union (`{ ok: true;
   value } | { ok: false; error }`); no `throw` for expected failures. Go: return
-  and handle `error` with typed or sentinel values; reserve `panic` for the truly
-  unrecoverable.
+  the concrete failure type beside a comma-ok discriminant
+  (`(Number, Failure, bool)`) rather than the `error` interface — `error` admits
+  any implementation, so a handler must re-classify what it receives and can only
+  guess when the match fails. Reserve `panic` for the truly unrecoverable.
 - **Never null as a value.** Model absence explicitly; never use `null` or
   `undefined` (TypeScript, under `strictNullChecks`) or a nil pointer (Go) as a
   stand-in for "no value" — use an `Option`-style union or the comma-ok idiom, and
@@ -157,8 +161,8 @@ Keep the footprint minimal: prefer the standard library and a small, well-
 understood toolset — fewer dependencies, fewer liabilities, less to prove correct.
 The approved set is fixed by decision record:
 
-- **Backend — Go standard library only:** `net/http`, `encoding/json`
-  (`DisallowUnknownFields`), `math/big`, `testing`, `go vet`.
+- **Backend — Go standard library only:** `net/http`, `encoding/json`, `math/big`,
+  `testing` (with `testing/quick` for properties and `go test -fuzz`), `go vet`.
 - **Frontend:** Vite, Vitest, React Testing Library, Tailwind CSS,
   `openapi-typescript`, `openapi-fetch`.
 

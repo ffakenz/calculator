@@ -10,7 +10,7 @@ result-or-error union (ADR 5). The arithmetic is a pure core; HTTP is a thin edg
 | --- | --- |
 | Language | Go |
 | HTTP | `net/http` (standard library) |
-| Decode | `encoding/json` with `DisallowUnknownFields` — strict (ADR 5) |
+| Decode | `encoding/json` into an exact key set — strict (ADR 5) |
 | Numbers | `math/big` `big.Rat` behind a `Number` type (ADR 3) |
 | Tests | `testing` + `testing/quick` (properties) + fuzzing; coverage via `make backend-cover`, with `go vet ./...` |
 | Dependencies | standard library only |
@@ -18,8 +18,8 @@ result-or-error union (ADR 5). The arithmetic is a pure core; HTTP is a thin edg
 **Standard-library-first.** No web framework, no router package, no third-party JSON
 or assertion library: the standard library covers this service, and ADR 3's one
 non-trivial need — arbitrary-precision rationals — is met by `math/big`, itself
-standard library. `net/http` serves the single route, `encoding/json` with
-`DisallowUnknownFields` gives the strict decode ADR 5 requires, and `big.Rat` sits
+standard library. `net/http` serves the single route, `encoding/json` reads the body
+into an exact key set for the strict decode ADR 5 requires, and `big.Rat` sits
 behind the `Number` type, referenced by nothing above the boundary. Fewer moving parts
 mean fewer liabilities — the arithmetic is the only hard thing, and it is ours to
 prove, not a framework's. A dependency beyond the standard library needs explicit

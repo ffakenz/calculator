@@ -14,10 +14,13 @@ renders whatever comes back.
 - *Invariant:* the only component that speaks HTTP.
 
 ### Mapping — wire ↔ domain
-Translate at the boundary: strict-decode the request DTO (`encoding/json` +
-`DisallowUnknownFields`) into the domain operation, parsing each decimal-string operand
-into a `Number`; encode the result-or-error into the response DTO; map the outcome to a
-status — `MALFORMED_INPUT` → `400`, success and `DIVISION_BY_ZERO` → `200` (ADRs 3–6).
+Translate at the boundary: strict-decode the request into the domain operation,
+parsing each decimal-string operand into a `Number`; encode the result-or-error into
+the response DTO; map the outcome to a status — `MALFORMED_INPUT` → `400`, success and
+`DIVISION_BY_ZERO` → `200` (ADRs 3–6). The body is read as an exact set of named
+strings rather than into a struct: `encoding/json` matches struct fields
+case-insensitively, so `DisallowUnknownFields` would accept `LEFT` as `left` — and let
+it overwrite the operand the request did name.
 - *Invariants:* parse, don't validate — an unknown `kind`/field/operator or a
   non-numeric operand never becomes a value, it becomes `MALFORMED_INPUT`; the two
   grammars meet here — decimal strings in, an exact rational string out.
