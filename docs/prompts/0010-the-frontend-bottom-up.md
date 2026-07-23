@@ -10,12 +10,15 @@ place by proving something**, so only properties and blackbox behaviour survive.
 **Outcome:** a Vite + React + TypeScript SPA whose interesting part is a pure key-fold
 ([ADR 11](../adr/0011-the-calculator-session-as-a-pure-key-fold.md)) — `src/domain`
 imports neither React nor `fetch`, `reduce(session, key)` returns the calculation to
-send rather than sending it, and the React layer is that fold plus one effect. 33 tests:
-properties over `fast-check` reading their oracle from
-[`api-spec.yml`](../api-spec.yml) at test runtime, and thirteen blackbox tests driving
-the real components against an exact-rational stand-in for the service. 98.6% of
-statements, 100% of functions outside the composition root. `make ci` now gates both
-halves.
+send rather than sending it, and the React layer is that fold plus one effect. 33 tests
+at the point this record was written: properties over `fast-check` reading their oracle
+from [`api-spec.yml`](../api-spec.yml) at test runtime, and blackbox tests driving the
+real components against an exact-rational stand-in for the service. `make ci` now gates
+both halves.
+
+The review that followed found the fold answering `2 + 50 % × 3 =` with 6, and the work
+continued from there — [011](0011-reviewing-and-finishing-the-frontend.md) records it,
+and holds the final figures.
 
 **The session also changed the backend**, because designing the chain found a hole in
 the contract. Results crossed as exact rationals while operands admitted only decimals,
