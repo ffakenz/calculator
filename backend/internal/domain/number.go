@@ -62,24 +62,20 @@ func (n Number) String() string {
 }
 
 func (n Number) add(m Number) Number {
-	var sum big.Rat
-	return Number{r: *sum.Add(&n.r, &m.r)}
+	return Number{r: *new(big.Rat).Add(&n.r, &m.r)}
 }
 
 func (n Number) sub(m Number) Number {
-	var difference big.Rat
-	return Number{r: *difference.Sub(&n.r, &m.r)}
+	return Number{r: *new(big.Rat).Sub(&n.r, &m.r)}
 }
 
 func (n Number) mul(m Number) Number {
-	var product big.Rat
-	return Number{r: *product.Mul(&n.r, &m.r)}
+	return Number{r: *new(big.Rat).Mul(&n.r, &m.r)}
 }
 
 func (n Number) div(m Number) (Number, bool) {
 	if m.r.Sign() == 0 {
 		return Number{}, false
 	}
-	var quotient big.Rat
-	return Number{r: *quotient.Quo(&n.r, &m.r)}, true
+	return Number{r: *new(big.Rat).Quo(&n.r, &m.r)}, true
 }
