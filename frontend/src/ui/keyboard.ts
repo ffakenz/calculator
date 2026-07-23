@@ -1,7 +1,5 @@
 import { none, some, type Option } from '../domain/option'
-import type { Digit, Key } from '../domain/key'
-
-const DIGITS = '0123456789'
+import { isDigit, type Key } from '../domain/key'
 
 /**
  * A keystroke read as a keypress, or nothing. The aliases are the ones a keyboard
@@ -14,9 +12,7 @@ const DIGITS = '0123456789'
 export const fromKeystroke = (event: KeyboardEvent): Option<Key> => {
   if (event.metaKey || event.ctrlKey || event.altKey) return none
 
-  if (event.key.length === 1 && DIGITS.includes(event.key)) {
-    return some({ press: 'digit', digit: event.key as Digit })
-  }
+  if (isDigit(event.key)) return some({ press: 'digit', digit: event.key })
 
   switch (event.key) {
     case '.':

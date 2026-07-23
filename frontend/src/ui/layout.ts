@@ -1,4 +1,4 @@
-import type { Key, Operator } from '../domain/key'
+import type { Digit, Key, Operator } from '../domain/key'
 
 export type Tone = 'accent' | 'muted' | 'plain'
 
@@ -24,7 +24,7 @@ const operator = (operator: Operator): Pad => ({
   tone: 'accent',
 })
 
-const digit = (face: '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9'): Pad => ({
+const digit = (face: Digit): Pad => ({
   key: { press: 'digit', digit: face },
   face,
   label: face,

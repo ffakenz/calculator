@@ -4,7 +4,7 @@ import fc from 'fast-check'
 import { applyOutcome, current, initial, reduce, type Session } from './session'
 import { some } from './option'
 import { parseRational, toExact } from './rational'
-import type { Digit, Key, Operator } from './key'
+import { DIGITS, isDigit, type Key, type Operator } from './key'
 import type { Outcome } from './outcome'
 import type { components } from '../api/schema'
 import { enumOf, patternOf } from '../../test/contract'
@@ -27,7 +27,7 @@ const press = (run: Run, key: Key): Run => {
 
 const fold = (keys: readonly Key[]): Run => keys.reduce(press, start)
 
-const digits = fc.constantFrom<Digit[]>('0', '1', '2', '3', '4', '5', '6', '7', '8', '9')
+const digits = fc.constantFrom(...DIGITS)
 const operators = fc.constantFrom<Operator[]>('add', 'subtract', 'multiply', 'divide')
 
 const keys: fc.Arbitrary<Key> = fc.oneof(
@@ -44,7 +44,10 @@ const keys: fc.Arbitrary<Key> = fc.oneof(
 )
 
 const typed = (text: string): readonly Key[] =>
-  Array.from(text).map((digit) => ({ press: 'digit', digit }) as Key)
+  Array.from(text).map((character) => {
+    if (!isDigit(character)) throw new Error(`not a digit to type: ${character}`)
+    return { press: 'digit', digit: character }
+  })
 
 describe('the session as a fold over keypresses', () => {
   it('only ever sends the contract a calculation it admits', () => {

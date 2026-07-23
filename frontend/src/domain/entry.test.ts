@@ -2,15 +2,13 @@ import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 
 import { backspace, blank, digit, negate, operand, point, text, type Entry } from './entry'
-import type { Digit } from './key'
+import { DIGITS, type Digit } from './key'
 import { patternOf } from '../../test/contract'
 
 type Edit = { readonly edit: 'digit'; readonly digit: Digit } | { readonly edit: 'point' | 'negate' | 'backspace' }
 
 const edits: fc.Arbitrary<Edit> = fc.oneof(
-  fc
-    .constantFrom<Digit[]>('0', '1', '2', '3', '4', '5', '6', '7', '8', '9')
-    .map((digit) => ({ edit: 'digit', digit }) as const),
+  fc.constantFrom(...DIGITS).map((digit) => ({ edit: 'digit', digit }) as const),
   fc.constantFrom({ edit: 'point' } as const, { edit: 'negate' } as const, { edit: 'backspace' } as const),
 )
 
@@ -65,7 +63,7 @@ describe('the literal being typed', () => {
     fc.assert(
       fc.property(
         typing,
-        fc.constantFrom<Digit[]>('0', '1', '2', '3', '4', '5', '6', '7', '8', '9'),
+        fc.constantFrom(...DIGITS),
         (entry, pressed) => {
           const typed = digit(entry, pressed)
           fc.pre(text(typed) !== text(entry) && text(entry) !== '-0')
@@ -78,7 +76,7 @@ describe('the literal being typed', () => {
   it('stops growing once it fills the display', () => {
     fc.assert(
       fc.property(
-        fc.array(fc.constantFrom<Digit[]>('1', '2', '3', '4', '5', '6', '7', '8', '9'), {
+        fc.array(fc.constantFrom(...DIGITS.filter((digit) => digit !== '0')), {
           minLength: 20,
           maxLength: 40,
         }),
