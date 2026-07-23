@@ -2,19 +2,19 @@ import createClient from 'openapi-fetch'
 
 import type { components, paths } from './schema'
 import { parseRational } from '../domain/rational'
-import type { ErrorCode, Outcome } from '../domain/outcome'
+import type { Outcome } from '../domain/outcome'
 
 type Calculation = components['schemas']['BinaryOperation']
 
+/** The contract's own codes, which are narrower than the display's: no UNREACHABLE. */
+type ContractCode = components['schemas']['ErrorCode']
+
 /**
- * The codes the contract defines (ADR 4). The generated types are erased at runtime,
- * so the set has to exist as values too; a test holds this list against the enum in
+ * Those codes as values (ADR 4). The generated types are erased at runtime, so the set
+ * has to exist as values too; a test holds this list against the enum in
  * docs/api-spec.yml, which is what keeps the two from drifting.
  */
-export const CONTRACT_CODES: readonly components['schemas']['ErrorCode'][] = [
-  'MALFORMED_INPUT',
-  'DIVISION_BY_ZERO',
-]
+export const CONTRACT_CODES: readonly ContractCode[] = ['MALFORMED_INPUT', 'DIVISION_BY_ZERO']
 
 /**
  * The port the session's commands are run through: one calculation in, one outcome
@@ -47,7 +47,7 @@ export const calculatorAt = (baseUrl: string): Calculator => {
 }
 
 const readOutcome = (body: unknown): Outcome => {
-  if (!isRecord(body)) return unintelligible()
+  if (!isRecord(body)) return UNINTELLIGIBLE
   // The result is not merely a string: it is fed straight back as the next operand
   // (ADR 10), so a success that does not parse as a number is not a success.
   if (body.ok === true && typeof body.result === 'string' && parseRational(body.result).some) {
@@ -57,15 +57,16 @@ const readOutcome = (body: unknown): Outcome => {
     const { code, message } = body.error
     if (isContractCode(code) && typeof message === 'string') return { ok: false, error: { code, message } }
   }
-  return unintelligible()
+  return UNINTELLIGIBLE
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null
 
-const isContractCode = (value: unknown): value is ErrorCode =>
-  typeof value === 'string' && CONTRACT_CODES.some((code) => code === value)
-
-const unintelligible = (): Outcome => unreachable('the service answered with something that is not a calculation')
+// Membership settles the type on its own: nothing but a string can equal one of these.
+const isContractCode = (value: unknown): value is ContractCode =>
+  CONTRACT_CODES.some((code) => code === value)
 
 const unreachable = (message: string): Outcome => ({ ok: false, error: { code: 'UNREACHABLE', message } })
+
+const UNINTELLIGIBLE = unreachable('the service answered with something that is not a calculation')
