@@ -303,7 +303,7 @@ make backend-cover    # coverage report
 cd backend && go test ./internal/handling -run '^$' -fuzz FuzzHandler -fuzztime 30s
 ```
 
-**97.1%** of the four layers, **83.6%** of the module. The difference is
+**97.0%** of the four layers, **83.1%** of the module. The difference is
 `cmd/calculator` — the composition root, which reads two environment variables and
 wires a server, and whose test would restate a config value rather than prove
 anything. Within the layers only three statements are uncovered, all guards that
