@@ -61,6 +61,34 @@ A static binary on `scratch` — ~9 MB, no shell, no libc, running as uid 65534.
 `GOEXPERIMENT=jsonv2` is set inside the build stage, so the image needs nothing
 from your environment.
 
+## The whole thing, in containers
+
+```bash
+make up                  # builds both images and serves on :8080
+PORT=9000 make up        # or pick a port
+make down
+```
+
+One published port. The frontend image serves the built SPA through nginx and proxies
+the contract's `/api` prefix to the service, which is **not published at all** — so the
+browser talks to a single origin, no CORS is involved, and the `curl` examples below
+work against `localhost:8080` exactly as they do against a directly-run backend.
+
+That shape is not incidental. Vite inlines `import.meta.env` at **build time**, so
+publishing the service separately would bake a hostname into the image and tie it to
+one deployment. The bundle asks for the relative `/api/v1` instead, and nginx decides
+where that goes — so the same image runs behind any host.
+
+| Image | Base | Size | User |
+| --- | --- | --- | --- |
+| `calculator-backend` | `scratch` | ~9 MB | 65534 |
+| `calculator-frontend` | `nginx-unprivileged:alpine` | ~82 MB | 101, listening on 8080 |
+
+Neither container has a health check. The backend's `scratch` image has no shell for
+one to run in, and it serves no endpoint that is not a calculation — a probe would have
+to POST arithmetic, which is a strange thing to do once a second. `restart:
+unless-stopped` covers the case a health check would.
+
 ## Running the frontend
 
 ```bash
@@ -223,8 +251,10 @@ design narrative is [`docs/architecture.md`](docs/architecture.md).
   ADR 8 and ships no code until something needs it.
 - **`POST` stands in for `QUERY`,** which is what a safe, idempotent calculation
   actually wants — browsers cannot carry it yet. The body is identical under both.
-- **The full-stack topology is still open.** The backend ships a container and grants
-  one configured origin; a frontend image and a compose file wait for the frontend.
+- **The composed stack is same-origin, so CORS is a development concern.**
+  `ALLOWED_ORIGIN` exists because `npm run dev` puts the SPA on `:5173` and the service
+  on `:8080`. Behind the compose file there is one origin and the grant goes unused —
+  the path stays tested either way.
 
 ## Layout
 

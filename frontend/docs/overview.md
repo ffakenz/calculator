@@ -42,4 +42,24 @@ only ever reads this repository's own contract.
 Approved dependencies: Vite, Vitest, React Testing Library, Tailwind CSS,
 `openapi-typescript`, `openapi-fetch`, `fast-check`; anything further needs approval.
 
+**The lockfile is generated on Linux.** npm records a platform variant's transitive
+dependencies only where that variant is installed, so a lockfile written on macOS omits
+what `@tailwindcss/oxide-wasm32-wasi` needs and `npm ci` then fails everywhere else —
+CI and the image build included. `docker run --rm -v "$PWD":/w -w /w node:22-alpine npm
+install --package-lock-only` regenerates it with every platform's entries; the result
+still installs on macOS.
+
+## In a container
+
+`frontend/Dockerfile` builds the bundle on `node:22-alpine` and serves it from
+`nginxinc/nginx-unprivileged` — non-root on port 8080, the standing the backend's
+`scratch` image is held to. `frontend/nginx.conf` serves the assets, proxies the
+contract's `/api` prefix to the service, and answers an unknown path with `404` rather
+than an SPA fallback, because this app has one view and no client-side routes.
+
+`VITE_API_BASE_URL` is baked at **build** time — Vite inlines `import.meta.env` — so the
+image asks for the relative `/api/v1` and nginx decides where that goes. One image runs
+behind any host without being rebuilt for it. The root `compose.yml` publishes only this
+service; see the [README](../../README.md).
+
 See [architecture.md](architecture.md) for the components.

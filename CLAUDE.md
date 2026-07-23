@@ -20,8 +20,8 @@ order: **correctness, clarity, and maintainability — over extra features.**
 domain, the generated client behind a port, and a keypad that renders the fold
 (ADR 11). A root `Makefile` (`make ci`) gates the pair. The architecture is recorded in
 11 ADRs (`docs/adr/`), `docs/architecture.md`, the contract `docs/api-spec.yml`
-(OpenAPI 3.1), and the prompt history (`docs/prompts/`). The **full-stack topology** —
-a frontend image, a compose file — is the one thing still open.
+(OpenAPI 3.1), and the prompt history (`docs/prompts/`). Both halves are containerized
+and `compose.yml` serves the pair behind one port (`make up`).
 
 ## Architecture decisions
 
@@ -55,10 +55,11 @@ is the contract.
   reference it, and ADR 0008 is its record until something does.
 - `docs/` — `product-spec.md`, `adr/`, `architecture.md`, `api-spec.yml`, `prompts/`.
 - Root — `README.md`, `Makefile` (`ci` gate, backend targets),
-  `.github/workflows/ci.yml`. The backend is containerized (`backend/Dockerfile`) and
-  grants one configured origin; both are tooling, recorded in the backend overview and
-  the README rather than an ADR. The **full-stack** topology — a frontend image, a
-  compose file — is still open.
+  `.github/workflows/ci.yml`, `compose.yml`. Both halves are containerized
+  (`backend/Dockerfile` → static binary on `scratch`; `frontend/Dockerfile` +
+  `frontend/nginx.conf` → the built SPA on unprivileged nginx, proxying `/api` to the
+  service). Containers and compose are tooling, recorded in the overviews and the
+  README rather than an ADR.
 
 ## Scope
 
@@ -296,8 +297,14 @@ since the approved set is an ADR-level decision.
   `make backend-image-run` builds and serves it (`PORT=9000 make backend-image-run`
   to remap). The image is a static binary on `scratch`, running as uid 65534.
 - `ALLOWED_ORIGIN` (default `http://localhost:5173`) is the one origin the service
-  grants; a browser on any other is refused by its own CORS check.
-- The full-stack topology (frontend image, compose) is still open.
+  grants; a browser on any other is refused by its own CORS check. It matters in
+  development, where Vite and the service are separate origins; behind `compose.yml`
+  there is one origin and the grant goes unused.
+- Full stack: `make up` builds both images and serves on `PORT` (default 8080),
+  `make down` stops them, `make logs` follows. One published port — nginx serves the
+  SPA and proxies `/api` to the service, which is not published. `VITE_API_BASE_URL`
+  is baked at **build** time, so the image asks for a relative `/api/v1` and works
+  behind any host without a rebuild.
 
 ## Tooling
 
