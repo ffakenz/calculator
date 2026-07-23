@@ -1,0 +1,26 @@
+name: calculator
+
+# One published port. The frontend serves the app and proxies the contract's /api
+# prefix to the service, so the browser talks to a single origin and the service is
+# not reachable from outside the network at all.
+services:
+  backend:
+    build: ./backend
+    image: calculator-backend:latest
+    environment:
+      # Unused in this topology — every request the service sees arrives from nginx,
+      # not from a browser. Set anyway, so the value is not a surprise to anyone who
+      # publishes the service directly.
+      ALLOWED_ORIGIN: http://localhost:${PORT:-8080}
+    expose:
+      - "8080"
+    restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    image: calculator-frontend:latest
+    depends_on:
+      - backend
+    ports:
+      - "${PORT:-8080}:8080"
+    restart: unless-stopped

@@ -7,12 +7,14 @@ FRONTEND := frontend
 export GOEXPERIMENT := jsonv2
 
 IMAGE := calculator-backend
+FRONTEND_IMAGE := calculator-frontend
+COMPOSE ?= docker compose
 PORT ?= 8080
 
 .PHONY: ci backend-build backend-fmt backend-vet backend-deps backend-test backend-cover \
         backend-run backend-image backend-image-run \
         frontend-install frontend-client frontend-check frontend-deps frontend-test \
-        frontend-cover frontend-build frontend-dev
+        frontend-cover frontend-build frontend-dev frontend-image up down logs
 
 ci: backend-build backend-fmt backend-vet backend-deps backend-test \
     frontend-client frontend-check frontend-deps frontend-test
@@ -92,3 +94,17 @@ frontend-build: $(FRONTEND)/node_modules
 
 frontend-dev: $(FRONTEND)/node_modules
 	cd $(FRONTEND) && npm run dev
+
+frontend-image:
+	cd $(FRONTEND) && docker build -t $(FRONTEND_IMAGE):latest .
+
+# The full stack behind one port: the frontend serves the app and proxies the
+# contract's /api prefix to the service, which is not published at all.
+up:
+	$(COMPOSE) up --build
+
+down:
+	$(COMPOSE) down
+
+logs:
+	$(COMPOSE) logs -f
