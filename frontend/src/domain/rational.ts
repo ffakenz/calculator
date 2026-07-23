@@ -11,6 +11,12 @@ export type Rational = { readonly numerator: bigint; readonly denominator: bigin
  * The operand grammar of the contract (ADR 10): a decimal, as a person types it, or
  * an exact rational, as the endpoint answers. Both are read here, because the display
  * renders whichever the session is holding.
+ *
+ * The *language* is the contract's, and a property holds this to `OperandString`'s
+ * pattern read from docs/api-spec.yml at test runtime. The *capture groups* are this
+ * side's own business, which is why the backend's copy of this expression looks
+ * different: it hands a decimal to `big.Rat` whole and so pulls out less, where the
+ * fraction digits are separated here because the value is built from them below.
  */
 const operandGrammar = /^(-?\d+)(?:\.(\d+)|\/([1-9]\d*))?$/
 

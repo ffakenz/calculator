@@ -10,6 +10,12 @@ import (
 // be sent straight back as the next operand. A denominator cannot be spelled zero,
 // which keeps "1/0" a value that was never a number rather than a division that
 // has no answer.
+//
+// The language is the contract's, and a property holds it to OperandString's pattern
+// read from docs/api-spec.yml at test runtime. What is captured is this side's own
+// business, which is why the frontend's copy of this expression looks different: only
+// a fraction's parts are pulled out here, because a decimal goes to SetString whole
+// and it is the fraction form that SetString would misread.
 var operandGrammar = regexp.MustCompile(`^(-?\d+)(?:\.\d+|/([1-9]\d*))?$`)
 
 // Number is an exact rational. Its zero value is zero, and every other value
