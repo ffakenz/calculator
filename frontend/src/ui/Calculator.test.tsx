@@ -1,11 +1,37 @@
 import { describe, expect, it } from 'vitest'
-import { act, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import fc from 'fast-check'
 
 import { Calculator } from './Calculator'
 import { exactCalculator, unreachableCalculator } from '../../test/backend'
 import type { Calculator as Port } from '../api/calculator'
 import type { Outcome } from '../domain/outcome'
+
+/**
+ * Every key, paired with a keystroke that should reach it — the aliases included, so
+ * `x` and `*` both stand for the multiply button and each has to behave like it.
+ */
+const PAIRED: readonly (readonly [label: string, stroke: string])[] = [
+  ['7', '7'],
+  ['2', '2'],
+  ['0', '0'],
+  ['.', '.'],
+  ['.', ','],
+  ['add', '+'],
+  ['subtract', '-'],
+  ['multiply', '*'],
+  ['multiply', 'x'],
+  ['divide', '/'],
+  ['equals', '='],
+  ['equals', '{Enter}'],
+  ['percent', '%'],
+  ['negate', 'n'],
+  ['backspace', '{Backspace}'],
+  ['backspace', '{Delete}'],
+  ['clear', 'c'],
+  ['clear', '{Escape}'],
+]
 
 const calculator = (port: Port = exactCalculator) => {
   const user = userEvent.setup()
@@ -14,7 +40,7 @@ const calculator = (port: Port = exactCalculator) => {
     press: async (...labels: readonly string[]) => {
       for (const label of labels) await user.click(screen.getByRole('button', { name: label }))
     },
-    type: async (keystrokes: string) => {
+    type: async (...keystrokes: readonly string[]) => {
       for (const keystroke of keystrokes) await user.keyboard(keystroke)
     },
     value: () => screen.getByLabelText('value').textContent,
@@ -148,17 +174,51 @@ describe('the calculator', () => {
 
   it('is driven from the keyboard too', async () => {
     const it = calculator()
-    await it.type('12+3')
+    await it.type(...'12+3')
     expect(it.expression()).toBe('12 + 3')
 
-    await it.type('=')
+    await it.type('{Enter}')
     expect(it.value()).toBe('15')
 
-    await it.type('*4=')
+    await it.type(...'*4=')
     expect(it.value()).toBe('60')
 
     await it.type('c')
     expect(it.value()).toBe('0')
+  })
+
+  // Rather than restate the alias table, put the two keypads side by side: whatever a
+  // keystroke is supposed to mean, it has to leave the calculator where the button of
+  // that name would. Every alias is covered by being another way to reach one key.
+  it('is the same calculator through the keyboard as through the keys', async () => {
+    const drive = async (run: (pad: ReturnType<typeof calculator>) => Promise<void>) => {
+      const pad = calculator()
+      await run(pad)
+      const shown = pad.value()
+      cleanup()
+      return shown
+    }
+
+    await fc.assert(
+      fc.asyncProperty(fc.array(fc.constantFrom(...PAIRED), { minLength: 1, maxLength: 10 }), async (steps) => {
+        const clicked = await drive((pad) => pad.press(...steps.map(([label]) => label)))
+        const typed = await drive((pad) => pad.type(...steps.map(([, stroke]) => stroke)))
+        expect(typed).toBe(clicked)
+      }),
+      { numRuns: 25 },
+    )
+  })
+
+  it('leaves keystrokes that are not its own to the browser', async () => {
+    const it = calculator()
+    await it.press('5')
+
+    // A modifier means the keystroke belongs to the browser: c clears, ⌘C copies.
+    await it.type('{Control>}c{/Control}', '{Meta>}c{/Meta}', '{Alt>}5{/Alt}')
+    expect(it.value()).toBe('5')
+
+    await it.type('q', 'A', '!', '{Tab}', '{ArrowLeft}')
+    expect(it.value()).toBe('5')
   })
 
   it('takes a leading minus as the sign of the first number', async () => {

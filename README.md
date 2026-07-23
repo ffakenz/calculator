@@ -304,17 +304,20 @@ computed independently.
 
 **Blackbox tests** drive the real components through the port against an
 exact-rational stand-in for the service: one test per rule a person would recognise,
-including `330 × 1.16 =` and `1 ÷ 3` then `× 3 =` coming back to `1`. No Playwright.
+including `330 × 1.16 =` and `1 ÷ 3` then `× 3 =` coming back to `1`. The keyboard is
+held to the keypad rather than to a table of aliases — the same random key sequence is
+run by clicking and by typing, and the two have to end in the same place. No Playwright.
 
 ```bash
 make frontend-test     # vitest run
 make frontend-cover    # coverage report
 ```
 
-**97.7%** of statements and **100%** of functions outside the composition root; the
-pure core is at 99.2%. What is uncovered is a handful of totality guards for states the
+**98.1%** of statements and **100%** of functions outside the composition root; the
+pure core is at 99.3%. What is uncovered is a handful of totality guards for states the
 app cannot reach but the compiler cannot rule out — each commented where it sits — and
-the largest of the display's font-size buckets. `make frontend-deps` fails the build if
+the largest of the display's font-size buckets. The report is browsable:
+`make frontend-cover` writes `frontend/coverage/index.html`. `make frontend-deps` fails the build if
 any production module reaches `fast-check`, `vitest` or Testing Library, directly or
 through the test support: the same condition ADR 9 puts on the backend's test-only
 dependency. It checks the imports rather than the built bundle, because minification
