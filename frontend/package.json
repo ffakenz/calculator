@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
     "coverage": "vitest run --coverage",
     "lint": "tsc --noEmit",
     "generate:api": "openapi-typescript ../docs/api-spec.yml --output src/api/schema.d.ts"

@@ -4,9 +4,19 @@ import userEvent from '@testing-library/user-event'
 import fc from 'fast-check'
 
 import { Calculator } from './Calculator'
-import { exactCalculator, unreachableCalculator } from '../../test/backend'
 import type { Calculator as Port } from '../api/calculator'
-import type { Outcome } from '../domain/outcome'
+import type { Failure, Outcome } from '../domain/outcome'
+
+/**
+ * What the screen does — the happy path, the error paths, and the keyboard — driven
+ * through the real components against a fake at the port. What a calculation *computes*
+ * is the session's concern (`session.test.ts`) and the service's (the integration suite);
+ * what the keys *edit* is the entry buffer's (`entry.test.ts`). Here the port's answer is
+ * given, and the only claim is that the display shows the right thing.
+ */
+const answering = (result: string): Port => () => Promise.resolve({ ok: true, result })
+
+const failing = (error: Failure): Port => () => Promise.resolve({ ok: false, error })
 
 /**
  * Every key, paired with a keystroke that should reach it — the aliases included, so
@@ -33,7 +43,7 @@ const PAIRED: readonly (readonly [label: string, stroke: string])[] = [
   ['clear', '{Escape}'],
 ]
 
-const calculator = (port: Port = exactCalculator) => {
+const calculator = (port: Port = answering('42')) => {
   const user = userEvent.setup()
   render(<Calculator calculate={port} decimals={12} />)
   return {
@@ -48,37 +58,24 @@ const calculator = (port: Port = exactCalculator) => {
   }
 }
 
-describe('the calculator', () => {
-  it('adds', async () => {
-    const it = calculator()
-    await it.press('1', 'add', '2', 'equals')
-    expect(it.value()).toBe('3')
-  })
+/** One calculator, driven to a standstill, so two ways of driving it can be compared. */
+const drive = async (run: (pad: ReturnType<typeof calculator>) => Promise<void>) => {
+  const pad = calculator()
+  await run(pad)
+  const shown = pad.value()
+  cleanup()
+  return shown
+}
 
-  it('settles the pending operation on the next operator, without an equals', async () => {
-    const it = calculator()
-    await it.press('5', 'add', '3', 'multiply')
-    expect(it.value()).toBe('8')
-  })
-
-  it('reads a percent as a hundredth', async () => {
-    const it = calculator()
-    await it.press('2', '0', '0', 'multiply', '1', '0', 'percent', 'equals')
-    expect(it.value()).toBe('20')
-  })
-
-  it('stays exact through a value that has no finite decimal', async () => {
-    const it = calculator()
+describe('the calculator display', () => {
+  // The service sends an exact rational; the display's job is to render it — a truncated
+  // decimal by default (ADR 6), the exact fraction one tap away. The answer is given, so
+  // this is about the rendering, not the arithmetic.
+  it('renders a returned result as a decimal, the exact fraction one tap away', async () => {
+    const it = calculator(answering('1/3'))
     await it.press('1', 'divide', '3', 'equals')
     expect(it.value()).toBe('0.333333333333…')
 
-    await it.press('multiply', '3', 'equals')
-    expect(it.value()).toBe('1')
-  })
-
-  it('shows the exact fraction when the result is asked for it', async () => {
-    const it = calculator()
-    await it.press('1', 'divide', '3', 'equals')
     await it.press('value')
     expect(it.value()).toBe('1/3')
   })
@@ -87,28 +84,24 @@ describe('the calculator', () => {
     const it = calculator()
     await it.press('3', '3', '0', 'multiply', '1', '.', '1', '6')
     expect(it.expression()).toBe('330 × 1.16')
-
-    await it.press('equals')
-    expect(it.value()).toBe('382.8')
   })
 
-  it('repeats the last operation when equals is pressed again', async () => {
-    const it = calculator()
-    await it.press('2', 'add', '3', 'equals')
-    expect(it.value()).toBe('5')
-
-    await it.press('equals')
-    expect(it.value()).toBe('8')
-  })
-
-  it('reports a division by zero and recovers on clear', async () => {
-    const it = calculator()
+  it('reports a failure and recovers on clear', async () => {
+    const it = calculator(failing({ code: 'DIVISION_BY_ZERO', message: 'division by zero' }))
     await it.press('1', 'divide', '0', 'equals')
     expect(screen.getByRole('alert').textContent).toMatch(/division by zero/i)
 
     await it.press('clear')
     expect(screen.queryByRole('alert')).toBeNull()
     expect(it.value()).toBe('0')
+  })
+
+  it('reports a backend it cannot reach', async () => {
+    const it = calculator(
+      failing({ code: 'UNREACHABLE', message: 'the calculator service could not be reached' }),
+    )
+    await it.press('1', 'add', '2', 'equals')
+    expect(screen.getByRole('alert').textContent).toMatch(/could not be reached/i)
   })
 
   it('does not lose an answer in flight to a key pressed while it waits', async () => {
@@ -132,7 +125,7 @@ describe('the calculator', () => {
   it('can always be cleared, even from a request that never comes back', async () => {
     let hung = false
     const hangsOnce: Port = (calculation) => {
-      if (hung) return exactCalculator(calculation)
+      if (hung) return answering('42')(calculation)
       hung = true
       return new Promise(() => {})
     }
@@ -143,62 +136,13 @@ describe('the calculator', () => {
     expect(it.value()).toBe('0')
 
     await it.press('7', 'add', '1', 'equals')
-    expect(it.value()).toBe('8')
-  })
-
-  it('reports a backend it cannot reach', async () => {
-    const it = calculator(unreachableCalculator)
-    await it.press('1', 'add', '2', 'equals')
-    expect(screen.getByRole('alert').textContent).toMatch(/could not be reached/i)
-  })
-
-  it('takes one operator between numbers, replacing rather than stacking', async () => {
-    const it = calculator()
-    await it.press('8', 'add', 'add', 'multiply', '2', 'equals')
-    expect(it.value()).toBe('16')
-  })
-
-  it('deletes back to zero, then out of the calculation being built', async () => {
-    const it = calculator()
-    await it.press('1', '2', 'add', '3', '4')
-    await it.press('backspace', 'backspace')
-    expect(it.value()).toBe('0')
-
-    await it.press('backspace')
-    expect(it.value()).toBe('12')
-    expect(it.expression()).toBe('')
-
-    await it.press('backspace')
-    expect(it.value()).toBe('0')
-  })
-
-  it('is driven from the keyboard too', async () => {
-    const it = calculator()
-    await it.type(...'12+3')
-    expect(it.expression()).toBe('12 + 3')
-
-    await it.type('{Enter}')
-    expect(it.value()).toBe('15')
-
-    await it.type(...'*4=')
-    expect(it.value()).toBe('60')
-
-    await it.type('c')
-    expect(it.value()).toBe('0')
+    expect(it.value()).toBe('42')
   })
 
   // Rather than restate the alias table, put the two keypads side by side: whatever a
   // keystroke is supposed to mean, it has to leave the calculator where the button of
-  // that name would. Every alias is covered by being another way to reach one key.
+  // that name would, however the keys are strung together.
   it('is the same calculator through the keyboard as through the keys', async () => {
-    const drive = async (run: (pad: ReturnType<typeof calculator>) => Promise<void>) => {
-      const pad = calculator()
-      await run(pad)
-      const shown = pad.value()
-      cleanup()
-      return shown
-    }
-
     await fc.assert(
       fc.asyncProperty(fc.array(fc.constantFrom(...PAIRED), { minLength: 1, maxLength: 10 }), async (steps) => {
         const clicked = await drive((pad) => pad.press(...steps.map(([label]) => label)))
@@ -207,6 +151,16 @@ describe('the calculator', () => {
       }),
       { numRuns: 25 },
     )
+  })
+
+  // The property above draws randomly, so on its own an alias is only probably exercised —
+  // `/` was the one that kept slipping through. This walks the table so every one lands.
+  it('understands every keystroke its keypad draws a button for', async () => {
+    for (const [label, stroke] of PAIRED) {
+      const clicked = await drive((pad) => pad.press(label))
+      const typed = await drive((pad) => pad.type(stroke))
+      expect(typed, `${stroke} should reach the ${label} key`).toBe(clicked)
+    }
   })
 
   it('leaves keystrokes that are not its own to the browser', async () => {
@@ -219,17 +173,5 @@ describe('the calculator', () => {
 
     await it.type('q', 'A', '!', '{Tab}', '{ArrowLeft}')
     expect(it.value()).toBe('5')
-  })
-
-  it('takes a leading minus as the sign of the first number', async () => {
-    const it = calculator()
-    await it.press('subtract', '5', 'equals')
-    expect(it.value()).toBe('-5')
-  })
-
-  it('refuses a second decimal point', async () => {
-    const it = calculator()
-    await it.press('1', '.', '5', '.', '2')
-    expect(it.value()).toBe('1.52')
   })
 })

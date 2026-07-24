@@ -2,10 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import fc from 'fast-check'
 
 import { calculatorAt, CONTRACT_CODES } from './calculator'
-import { enumOf, patternOf } from '../../test/contract'
+import { parseRational } from '../domain/rational'
 
-const codes = [...enumOf('ErrorCode'), 'UNREACHABLE']
-const results = patternOf('RationalString')
+const codes: readonly string[] = [...CONTRACT_CODES, 'UNREACHABLE']
 
 // Every way an exchange can go wrong, including ways the contract forbids — because
 // a client that only survives well-formed answers is not total.
@@ -25,8 +24,11 @@ const answers: fc.Arbitrary<() => Promise<Response>> = fc.oneof(
           }),
         ),
     ),
+  // Both halves matter, so both are generated: the results the contract does send, and
+  // the ones it must never send. Leaving this to an arbitrary string would make the
+  // success branch a rare accident — a string is hardly ever a number.
   fc
-    .string()
+    .oneof(fc.stringMatching(/^-?\d{1,6}(\/[1-9]\d{0,5})?$/), fc.string())
     .map(
       (result) => () =>
         Promise.resolve(
@@ -43,10 +45,6 @@ afterEach(() => {
 })
 
 describe('the calculator port', () => {
-  it('knows exactly the codes the contract defines', () => {
-    expect([...CONTRACT_CODES].sort()).toEqual([...enumOf('ErrorCode')].sort())
-  })
-
   it('answers with an outcome however the exchange goes', async () => {
     await fc.assert(
       fc.asyncProperty(answers, async (answer) => {
@@ -57,10 +55,11 @@ describe('the calculator port', () => {
           left: '1',
           right: '2',
         })
-        // A success is only a success if it carries a result the contract could have
-        // sent — this value is fed straight back as the next operand.
+        // A success is only a success if it carries a number this side can read —
+        // the value is fed straight back as the next operand. That parseRational
+        // admits exactly what the service does is the integration suite's claim.
         if (outcome.ok) {
-          expect(outcome.result).toMatch(results)
+          expect(parseRational(outcome.result).some).toBe(true)
         } else {
           expect(codes).toContain(outcome.error.code)
         }

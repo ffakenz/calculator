@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 
 import { parseRational, toDecimal, toExact, type Rational } from './rational'
-import { patternOf } from '../../test/contract'
 
 const rationals: fc.Arbitrary<Rational> = fc
   .tuple(fc.bigInt({ min: -1_000_000n, max: 1_000_000n }), fc.bigInt({ min: 1n, max: 1_000_000n }))
@@ -24,6 +23,48 @@ const parsed = (text: string): Rational => {
   if (!value.some) throw new Error(`unparseable: ${text}`)
   return value.value
 }
+
+/** The three shapes the operand grammar admits: an integer, a decimal, a fraction. */
+const operandSpellings = fc.oneof(
+  fc.stringMatching(/^-?\d{1,6}$/),
+  fc.stringMatching(/^-?\d{1,6}\.\d{1,6}$/),
+  fc.stringMatching(/^-?\d{1,6}\/[1-9]\d{0,5}$/),
+)
+
+// A zero denominator is unspellable, which is what makes 1/0 malformed input rather than
+// a division by zero (ADR 10); an exponent or a base prefix is a number to some other
+// grammar but not to this one.
+const CORRUPTIONS: readonly ((operand: string) => string)[] = [
+  (operand) => `${operand}/0`,
+  (operand) => `${operand}/02`,
+  (operand) => `/${operand}`,
+  (operand) => `${operand}e5`,
+  (operand) => `0x${operand}`,
+  (operand) => `${operand}.`,
+  (operand) => `+${operand}`,
+  (operand) => ` ${operand}`,
+  (operand) => `${operand} `,
+  () => '',
+]
+
+// The corruptions above bring in characters the grammar has no use for. These misuse the
+// grammar's *own* — a point or a slash in a place it does not admit, a sign with nothing
+// under it — which nothing else here reaches, and which matters because parseRational is
+// what entry, session and the port all ask whether something is an operand.
+const NON_OPERANDS: readonly string[] = [
+  '.5',
+  '-',
+  '--5',
+  '1.2.3',
+  '1..2',
+  '5/',
+  '1/2/3',
+  '1/-2',
+  '1-2',
+  '5-',
+  '-.5',
+  '1./2',
+]
 
 describe('rendering an exact rational as a decimal (ADR 6)', () => {
   it('shows the exact truncation toward zero, and marks anything left over', () => {
@@ -52,31 +93,38 @@ describe('rendering an exact rational as a decimal (ADR 6)', () => {
 })
 
 describe('the exact spelling', () => {
-  it('round-trips, and is a result the contract could have sent', () => {
-    const results = patternOf('RationalString')
+  // That this spelling is one the endpoint would accept back (ADR 10) is a claim about
+  // the service, so the integration suite makes it against the service itself.
+  it('round-trips through the parser', () => {
     fc.assert(
       fc.property(rationals, (value) => {
-        const exact = toExact(value)
-        expect(exact).toMatch(results)
-        expect(equal(parsed(exact), value)).toBe(true)
+        expect(equal(parsed(toExact(value)), value)).toBe(true)
       }),
     )
   })
 })
 
 describe('parsing', () => {
-  it('accepts exactly the operands the contract admits', () => {
-    const operands = patternOf('OperandString')
+  // Whether this predicate admits *exactly* what the endpoint admits is the integration
+  // suite's property, where the service answers it. These are the corruptions the
+  // grammar exists to refuse, and they are what keeps the predicate from going vacuous
+  // between runs of that suite — everything above leans on it to mean something.
+  it('refuses what is not an operand', () => {
+    for (const candidate of NON_OPERANDS) {
+      expect(parseRational(candidate).some, `${candidate} is not an operand`).toBe(false)
+    }
+
     fc.assert(
-      fc.property(
-        fc.oneof(
-          fc.stringMatching(/^-?\d{1,6}(\.\d{1,6}|\/[1-9]\d{0,5})?$/),
-          fc.string({ unit: fc.constantFrom(...'0123456789.-+/e x'.split('')) }),
-        ),
-        (candidate) => {
-          expect(parseRational(candidate).some).toBe(operands.test(candidate))
-        },
-      ),
+      fc.property(operandSpellings, fc.nat(), fc.constantFrom(...'exz+ ,'), (operand, index, stray) => {
+        expect(parseRational(operand).some).toBe(true)
+
+        for (const corrupt of CORRUPTIONS) {
+          expect(parseRational(corrupt(operand)).some).toBe(false)
+        }
+
+        const at = index % (operand.length + 1)
+        expect(parseRational(`${operand.slice(0, at)}${stray}${operand.slice(at)}`).some).toBe(false)
+      }),
     )
   })
 

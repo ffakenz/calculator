@@ -3,7 +3,7 @@ import fc from 'fast-check'
 
 import { backspace, blank, digit, negate, operand, point, text, type Entry } from './entry'
 import { DIGITS, type Digit } from './key'
-import { patternOf } from '../../test/contract'
+import { parseRational } from './rational'
 
 type Edit = { readonly edit: 'digit'; readonly digit: Digit } | { readonly edit: 'point' | 'negate' | 'backspace' }
 
@@ -28,11 +28,12 @@ const apply = (entry: Entry, key: Edit): Entry => {
 const typing = fc.array(edits, { maxLength: 40 }).map((keys) => keys.reduce(apply, blank))
 
 describe('the literal being typed', () => {
+  // parseRational is the operand predicate on this side; the integration suite is what
+  // holds it to the running service, so this reaches the contract through that.
   it('is always an operand the contract admits', () => {
-    const operands = patternOf('OperandString')
     fc.assert(
       fc.property(typing, (entry) => {
-        expect(operand(entry)).toMatch(operands)
+        expect(parseRational(operand(entry)).some).toBe(true)
       }),
     )
   })
