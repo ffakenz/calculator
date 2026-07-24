@@ -11,10 +11,18 @@ type ContractCode = components['schemas']['ErrorCode']
 
 /**
  * Those codes as values (ADR 4). The generated types are erased at runtime, so the set
- * has to exist as values too; a test holds this list against the enum in
- * docs/api-spec.yml, which is what keeps the two from drifting.
+ * has to exist as values too — and it is built so that the compiler proves it is exactly
+ * the enum: the mapped key type admits no member missing, `satisfies` admits none extra,
+ * and binding each value to its own key `K` is what makes a mistyped entry an error
+ * rather than another valid record. Since the generated types are the contract (ADR 7),
+ * a code added to docs/api-spec.yml fails `tsc` here rather than waiting for a test.
  */
-export const CONTRACT_CODES: readonly ContractCode[] = ['MALFORMED_INPUT', 'DIVISION_BY_ZERO']
+const CODES = {
+  MALFORMED_INPUT: 'MALFORMED_INPUT',
+  DIVISION_BY_ZERO: 'DIVISION_BY_ZERO',
+} as const satisfies { [K in ContractCode]: K }
+
+export const CONTRACT_CODES: readonly ContractCode[] = Object.values(CODES)
 
 /**
  * The port the session's commands are run through: one calculation in, one outcome
