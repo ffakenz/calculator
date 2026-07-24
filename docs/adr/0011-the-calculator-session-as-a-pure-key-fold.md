@@ -41,19 +41,20 @@ right exactly — get tested, if at all, one example at a time.
   `reduce`, an effect runs whatever `Command` comes back through the port, and the
   outcome is dispatched back in. The components render the session and nothing else.
 - **The port is the seam.** `Calculator = (calculation) => Promise<Outcome>` is the only
-  thing that talks to the backend. The blackbox tests drive the real components against
-  an exact-rational stand-in for the service — a fake at the port, not a hook cut into
-  the components for testing.
+  thing that talks to the backend, and the blackbox tests drive the real components
+  through it — a fake at the port, not a hook cut into the components for testing. What
+  sits behind the port in a given test is a tooling choice, not an architectural one; the
+  [frontend overview](../../frontend/docs/architecture.md) has the current split.
 - **The properties are the point.** Because the machine is pure and total, the whole of
   its behaviour is reachable from a list of keys, and the claims worth making are
   properties rather than examples: any key sequence leaves a valid session; every
-  calculation sent matches the contract's operand grammar and operator enum; AC is
-  absorbing; two operators in a row commit at most one calculation; a chain of keys
-  agrees with left-to-right evaluation done independently. This needs generators and
-  shrinking, which the TypeScript standard library does not have, so **`fast-check`**
-  joins the frontend's approved set as a **test-only** dependency — the counterpart of
-  ADR 9's `kin-openapi`, held to the same condition: it must never reach what ships,
-  and `make frontend-deps` checks the built bundle rather than trusting the claim.
+  calculation sent is one the contract admits; AC is absorbing; two operators in a row
+  commit at most one calculation; a chain of keys agrees with left-to-right evaluation
+  done independently. This needs generators and shrinking, which the TypeScript standard
+  library does not have, so **`fast-check`** joins the frontend's approved set as a
+  **test-only** dependency — the counterpart of ADR 9's `kin-openapi`, held to the same
+  condition: it must never reach what ships, and `make frontend-deps` checks the source
+  rather than trusting the claim.
 
 ## Consequences
 
