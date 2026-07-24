@@ -30,6 +30,11 @@ make ci          # the commit gate, for both halves
 `make ci` runs, in order: `go build`, `gofmt`, `go vet`, the backend's test-only
 dependency check and its tests; then the generated client checked against the
 contract, `tsc --noEmit`, the frontend's test-only dependency check, and its tests.
+It needs no docker and takes seconds.
+
+`make frontend-integration` is the other half of the gate: it brings the stack up,
+runs the frontend's contract tests against the real service, and tears it down. It is
+deliberately outside `make ci` so the commit gate stays fast; the workflow runs both.
 Coverage for either half is `make backend-cover` / `make frontend-cover`.
 
 ## Running the backend
@@ -271,7 +276,7 @@ frontend/         React + TypeScript SPA
   src/domain        the calculator itself: pure, total, no React and no fetch
   src/api           generated client + the port that is the only thing on the wire
   src/ui            keypad and display — they render the fold, nothing more
-  test/             the contract oracle and an exact-rational stand-in backend
+  integration/      the real components against the running service, end to end
 docs/             product spec, ADRs, architecture, api-spec.yml, prompt history
 ```
 
@@ -321,34 +326,55 @@ Go's test cache does not track, so a cached pass would hide spec drift.
 
 ### The frontend
 
-The same two kinds. **Properties** over `fast-check`
-([ADR 11](docs/adr/0011-the-calculator-session-as-a-pure-key-fold.md)) sit beside the
-pure core and read their oracle from `docs/api-spec.yml` at test runtime, exactly as
-the backend's do — the operand and result grammars and the operator enum. They state
-that any key sequence leaves a valid session and only ever sends a calculation the
-contract admits; that AC is absorbing; that two operators in a row commit at most one
-calculation; that a literal takes one decimal point and deletes back to zero; that
-rendering is exact truncation with the marker present exactly when digits continue;
-and — the load-bearing one — that a chain of keys agrees with left-to-right evaluation
-computed independently.
+The same two kinds, run in the cheapest place that can settle each.
 
-**Blackbox tests** drive the real components through the port against an
-exact-rational stand-in for the service: one test per rule a person would recognise,
-including `330 × 1.16 =` and `1 ÷ 3` then `× 3 =` coming back to `1`. The keyboard is
-held to the keypad rather than to a table of aliases — the same random key sequence is
-run by clicking and by typing, and the two have to end in the same place. No Playwright.
+**Properties** over `fast-check`
+([ADR 11](docs/adr/0011-the-calculator-session-as-a-pure-key-fold.md)) sit beside the
+pure core and need no backend, because `fast-check` generates the answers a service might
+give — which reaches further than a stand-in calculator would: a result no arithmetic
+over those keys could produce, or a failure arriving in the middle of a chain. `session`
+states the fold's laws — any key sequence leaves a valid session and only ever sends a
+calculation the contract admits; AC is absorbing; two operators in a row commit at most
+one calculation; a percent asks for a hundredth of what is showing; an operator confirms
+the pending operation with a computed operand rather than dropping it; delete unwinds all
+the way to the beginning; a stale answer is ignored; and a chain of keys folds left to
+right, that last one closed by a trivial integer `+ − ×` oracle, since the arithmetic
+sits on both sides and cancels, leaving only the *carrying* under test. `entry` states
+the typing buffer's laws; `rational` the operand grammar and exact-truncation rendering.
+The line is that a claim stays here unless it needs a number the frontend cannot produce.
+
+**The contract binding is the generated types and the backend**, not a frontend read of
+the spec. Nothing on this side reads `docs/api-spec.yml`: the types are generated from it
+and checked for drift ([ADR 7](docs/adr/0007-openapi-as-the-contract-source.md)), and the
+contract itself is enforced by the backend's own tests. `parseRational`'s grammar is held
+by its own properties and exercised by example against the service through the UI — no
+longer *fuzzed* against the contract, the binding that retired with the text-scraping
+oracle.
+
+**Blackbox tests** drive the real components, split by what each can prove. The adapter's
+totality against responses the contract forbids — non-JSON, a 500, a non-numeric
+success — is a stubbed-`fetch` test of `calculatorAt`, which the real service cannot
+produce. The `src/ui` tests are display scenarios — happy path, error paths, requests in
+flight, the keyboard — fast against a fake at the port. The same components against the
+stack `compose.yml` serves, through nginx on the path a browser takes, prove the pair
+computes and renders end to end: `330 × 1.16 =` and `1 ÷ 3` then `× 3 =` coming back to
+`1`. The keyboard is held to the keypad rather than to a table of aliases — the same
+random key sequence run by clicking and by typing has to end in the same place. No
+Playwright, and no second calculator.
 
 ```bash
-make frontend-test     # vitest run
-make frontend-cover    # coverage report
+make frontend-test         # vitest run, src only — no docker, seconds
+make frontend-integration  # compose up → the integration suite → compose down
+make frontend-cover        # coverage report
 ```
 
-**98.1%** of statements and **100%** of functions outside the composition root; the
+**98.5%** of statements and **100%** of functions outside the composition root; the
 pure core is at 99.3%. What is uncovered is a handful of totality guards for states the
 app cannot reach but the compiler cannot rule out — each commented where it sits — and
-the largest of the display's font-size buckets. The report is browsable:
+the largest of the display's font-size buckets. The figure is the fast suite's alone;
+the integration suite adds assurance the pair works, not lines. The report is browsable:
 `make frontend-cover` writes `frontend/coverage/index.html`. `make frontend-deps` fails the build if
 any production module reaches `fast-check`, `vitest` or Testing Library, directly or
-through the test support: the same condition ADR 9 puts on the backend's test-only
+through the integration suite: the same condition ADR 9 puts on the backend's test-only
 dependency. It checks the imports rather than the built bundle, because minification
 erases the names a bundle grep would look for.

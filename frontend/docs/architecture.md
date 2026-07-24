@@ -61,16 +61,33 @@ always one tap away, and it is the same string the endpoint would accept back.
 
 ## Testing
 
-Two kinds of test, and no others (`CLAUDE.md`):
+Two kinds of test, and no others (`CLAUDE.md`), each run in the cheapest place that can
+settle it:
 
-- **Properties** over `fast-check`, beside the pure core. They read the operand and
-  result grammars and the operator enum from [`docs/api-spec.yml`](../../docs/api-spec.yml)
-  *at test runtime*, so editing the contract without editing the code fails the build —
-  the frontend's standing of ADR 9. The load-bearing one drives a random key sequence
-  against an exact-rational stand-in for the backend and checks it agrees with
-  left-to-right evaluation done independently.
-- **Blackbox behaviour** through the real components with a fake at the port — one test
-  per rule a person would recognise, no Playwright.
+- **Properties** over `fast-check`, beside the pure core, need no backend at all —
+  `fast-check` generates the outcomes a service might give, which reaches further than a
+  stand-in calculator would: a result no arithmetic over the keys could produce, a failure
+  mid-chain. `session` states the fold's laws (what it sends, AC absorbing, delete
+  unwinding, a stale answer ignored, a chain folding left to right — the last closed by a
+  trivial integer `+ − ×` oracle, since the arithmetic cancels and only the *carrying* is
+  under test). `entry` states the typing buffer's laws; `rational` the operand grammar and
+  exact-truncation rendering. Nothing here reimplements the domain's rational arithmetic.
+- **Blackbox behaviour** through the real components, split by what each can prove. The
+  adapter's totality against responses the contract forbids is a stubbed-`fetch` test of
+  `calculatorAt` in `src/api`. The `src/ui` tests are display scenarios — happy path,
+  error paths, requests in flight, the keyboard — against a fake at the port. The same
+  components against the running service, proving the pair computes and renders end to end,
+  live in [`integration/`](../integration). No Playwright.
+
+The frontend does not read [`docs/api-spec.yml`](../../docs/api-spec.yml) at all. It
+reaches the contract two ways: its types are generated from the document and checked for
+drift (ADR 7), and the contract itself is enforced by the backend's own tests (ADR 9).
+`parseRational`'s grammar is held by its own properties in `rational.test.ts` and
+exercised by example against the service through the UI — no longer fuzzed against the
+contract, which is the binding retired with the text-scraping oracle.
+
+`make frontend-test` runs the fast suite; `make frontend-integration` brings the stack up
+and runs the rest.
 
 Stack rationale: [frontend overview](overview.md). The wire contract is
 [`docs/api-spec.yml`](../../docs/api-spec.yml).

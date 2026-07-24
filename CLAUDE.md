@@ -42,7 +42,9 @@ is the contract.
   (`reduce(session, key) → { session, command }` plus `applyOutcome`), `outcome`.
   `src/api` holds the generated `schema.d.ts` and the port that is the only thing on
   the wire. `src/ui` renders the fold and dispatches keys; `App`/`main` compose.
-  Local UI state only — no shared store in v1 (ADR 11).
+  Local UI state only — no shared store in v1 (ADR 11). `integration/` drives the real
+  components against the running service, proving the pair computes and renders end to
+  end; it is the only test code outside `src`, and there are no shared test doubles.
 - `backend/` — Go microservice, **hexagonal**, dependencies pointing inward
   (ADR 0008), one package per layer under `internal/`: **Handling**
   (`internal/handling` — the `net/http` boundary: routing and status, no domain
@@ -202,7 +204,9 @@ The approved set is fixed by decision record:
 - **Frontend:** Vite, Vitest, React Testing Library, Tailwind CSS,
   `openapi-typescript`, `openapi-fetch`, and one **test-only** exception,
   `fast-check` for the properties (ADR 11) — it must stay out of what ships, which
-  `make frontend-deps` checks by grepping the built bundle. `js-yaml` is pinned by an
+  `make frontend-deps` checks by grepping `src` for imports of a test-only package or of
+  the integration suite. The built bundle would not do: minification erases the names it
+  would look for. `js-yaml` is pinned by an
   `overrides` entry to a patched release, because `openapi-typescript` still resolves
   a vulnerable one transitively.
 
@@ -225,15 +229,37 @@ since the approved set is an ADR-level decision.
   *every result is a valid operand* (ADR 0010), canonical lowest-terms rendering, and
   *evaluation is total and referentially transparent, and its only failure is
   `DIVISION_BY_ZERO`*.
-- **Frontend properties** use **`fast-check`** (ADR 0011) beside `src/domain`, and read
-  the same oracle — `docs/api-spec.yml` at test runtime. They state that any key
-  sequence leaves a valid session and only sends calculations the contract admits,
-  that AC is absorbing, that two operators in a row commit at most one calculation,
-  the literal's grammar, that rendering is exact truncation with the marker present
-  exactly when digits continue, and that a chain of keys agrees with left-to-right
-  evaluation done independently. Behaviour a person would recognise is a **blackbox**
-  test through the real components against a fake at the port — never Playwright, and
-  never a hook cut into a component for a test.
+- **Frontend properties** use **`fast-check`** (ADR 0011) beside `src/domain`, and need no
+  backend — the fold is pure, so `fast-check` generates the outcomes a service might give,
+  which reaches further than a stand-in calculator would (a result no arithmetic over the
+  keys could produce, a failure mid-chain). `session` states the fold's laws: any key
+  sequence leaves a valid session and only sends calculations the contract admits, AC is
+  absorbing, two operators in a row commit at most one calculation, a percent asks for a
+  hundredth of what is showing, an operator confirms the pending operation with a computed
+  operand rather than dropping it, delete unwinds to the beginning, a stale answer is
+  ignored, and a chain of keys folds left to right — the last driven by a trivial integer
+  `+ − ×` oracle, since the same arithmetic sits on both sides and cancels, leaving the
+  *carrying* under test. `entry` states the typing buffer's laws; `rational` the operand
+  grammar and exact-truncation rendering (ADR 6). **A claim belongs in `src/domain` unless
+  it needs a number the frontend cannot produce.**
+- **The contract binding is the generated types and the backend, not a frontend runtime
+  read.** Nothing on this side reads `docs/api-spec.yml`: the client types are generated
+  from it and checked for drift (ADR 7, `make frontend-client`), and the contract itself
+  is enforced by the backend's own tests (ADR 9). `parseRational`'s operand grammar is
+  held by its own properties in `rational.test.ts` and exercised by example against the
+  running service through the UI — it is no longer *fuzzed* against the contract, the one
+  binding retired when the text-scraping oracle went.
+- **The port adapter and the running service each carry the tests only they can.**
+  `calculatorAt` is proven total against responses the contract *forbids* — non-JSON, a
+  500, a non-numeric success — with a stubbed `fetch` in `src/api/calculator.test.ts`,
+  which the real service cannot produce. The `src/ui` blackbox tests are **display
+  scenarios** — the happy path, the error paths, requests in flight, the keyboard —
+  through the real components against a fake at the port, never Playwright and never a hook
+  cut into a component. `frontend/integration` drives those same components against the
+  stack `compose.yml` serves, proving the real pair computes and renders end to end
+  (`make frontend-integration`, outside `make ci` so the commit gate needs no docker).
+  **No second calculator**: nothing reimplements the domain's rational arithmetic to serve
+  a test.
 - **Contract tests** live in `backend/internal/handling` and hold the boundary to
   `docs/api-spec.yml`, loaded at test runtime. Every response — including every
   fuzz iteration — is **validated against the whole schema** with `kin-openapi`
@@ -253,7 +279,9 @@ since the approved set is an ADR-level decision.
 - The gate before a commit is `make ci` — for the backend: build, `gofmt`, `go vet`,
   the test-only dependency check, tests; for the frontend: the generated client
   checked against the contract, `tsc --noEmit`, the test-only dependency check, tests.
-  `.github/workflows/ci.yml` runs the same gate on push.
+  It needs no docker and takes seconds. `.github/workflows/ci.yml` runs the same gate on
+  push, and `make frontend-integration` after it — so the claims that need the stack up
+  are proven on every push even though they are not in the local gate.
 
 ## Commits
 
@@ -276,9 +304,11 @@ since the approved set is an ADR-level decision.
 
 ## Build, test, run
 
-- From the root: `make ci` (the commit gate, both halves), `make backend-cover` /
-  `make frontend-cover` (coverage reports), `make backend-run` (serves on `PORT`,
-  default 8080), `make frontend-dev` (serves on 5173, installing first if needed).
+- From the root: `make ci` (the commit gate, both halves), `make frontend-integration`
+  (the frontend against the running stack — brings `compose.yml` up, waits, runs the
+  suite, tears it down), `make backend-cover` / `make frontend-cover` (coverage reports),
+  `make backend-run` (serves on `PORT`, default 8080), `make frontend-dev` (serves on
+  5173, installing first if needed).
 - Backend, directly (from `backend/`): `go build ./...`, `go vet ./...`,
   `go test -count=1 ./...`, `go run ./cmd/calculator`. Fuzz a target with
   `go test ./internal/domain -run '^$' -fuzz FuzzParseOperand -fuzztime 30s`
@@ -286,7 +316,9 @@ since the approved set is an ADR-level decision.
   command needs `GOEXPERIMENT=jsonv2`** — the `Makefile` exports it, a bare shell
   does not, and without it the module will not compile.
 - Frontend, directly (from `frontend/`): `npm install`, `npm run dev`,
-  `npm run build`, `npm test` (Vitest), `npm run lint` (`tsc --noEmit` — there is no
+  `npm run build`, `npm test` (Vitest, `src` only), `npm run test:integration` (needs the
+  stack up, and `CALCULATOR_BASE_URL` if it is not on 8080), `npm run lint`
+  (`tsc --noEmit` — there is no
   ESLint), `npm run generate:api`. The generated client is an artifact: regenerate it
   from `docs/api-spec.yml`, never hand-edit it, and `make frontend-client` fails the
   build when what is checked in has drifted.
