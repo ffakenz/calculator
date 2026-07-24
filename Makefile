@@ -14,7 +14,8 @@ PORT ?= 8080
 .PHONY: ci backend-build backend-fmt backend-vet backend-deps backend-test backend-cover \
         backend-run backend-image backend-image-run \
         frontend-install frontend-client frontend-check frontend-deps frontend-test \
-        frontend-cover frontend-build frontend-dev frontend-image up down logs
+        frontend-cover frontend-integration frontend-build frontend-dev frontend-image \
+        up down logs
 
 ci: backend-build backend-fmt backend-vet backend-deps backend-test \
     frontend-client frontend-check frontend-deps frontend-test
@@ -80,7 +81,7 @@ frontend-check: $(FRONTEND)/node_modules
 frontend-deps: $(FRONTEND)/node_modules
 	@cd $(FRONTEND) && strays=$$(grep -rlE "from '(fast-check|vitest|@testing-library/)" src --include='*.ts' --include='*.tsx' | grep -v '\.test\.' || true); \
 		[ -z "$$strays" ] || { echo "production code reaches a test-only package:"; echo "$$strays"; exit 1; }
-	@cd $(FRONTEND) && strays=$$(grep -rlE "from '\.\./*[^']*test/" src --include='*.ts' --include='*.tsx' | grep -v '\.test\.' || true); \
+	@cd $(FRONTEND) && strays=$$(grep -rlE "from '\.\./*[^']*(test|integration)/" src --include='*.ts' --include='*.tsx' | grep -v '\.test\.' || true); \
 		[ -z "$$strays" ] || { echo "production code imports test support:"; echo "$$strays"; exit 1; }
 
 frontend-test: $(FRONTEND)/node_modules
@@ -88,6 +89,25 @@ frontend-test: $(FRONTEND)/node_modules
 
 frontend-cover: $(FRONTEND)/node_modules
 	cd $(FRONTEND) && npm run coverage
+
+# The frontend's contract tests, held to the running service rather than to a reading of
+# the document. Deliberately outside `ci`: the commit gate stays fast and needs
+# no docker, and the workflow runs this as a step of its own.
+#
+# The service is a static binary on scratch, with no shell to run a healthcheck, so
+# readiness is polled from here. The trap is what guarantees teardown when the suite
+# fails, and curl is checked on its own status — nothing pipes in front of it.
+frontend-integration: $(FRONTEND)/node_modules
+	@trap '$(COMPOSE) down' EXIT; \
+	 $(COMPOSE) up -d --build; \
+	 for attempt in $$(seq 1 60); do \
+	   curl -fs -o /dev/null -X POST http://localhost:$(PORT)/api/v1/calculations \
+	     -H 'Content-Type: application/json' \
+	     -d '{"kind":"binary","operator":"add","left":"1","right":"1"}' && break; \
+	   [ $$attempt -lt 60 ] || { echo "the stack did not answer on port $(PORT)"; exit 1; }; \
+	   sleep 1; \
+	 done; \
+	 cd $(FRONTEND) && CALCULATOR_BASE_URL=http://localhost:$(PORT)/api/v1 npm run --silent test:integration
 
 frontend-build: $(FRONTEND)/node_modules
 	cd $(FRONTEND) && npm run build
