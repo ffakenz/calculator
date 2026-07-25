@@ -25,8 +25,8 @@ const calculator = () => {
       }
     },
     settles: (shown: string) =>
-      waitFor(() => expect(screen.getByLabelText('value').textContent).toBe(shown)),
-    expression: () => screen.getByLabelText('expression').textContent,
+      waitFor(() => expect(screen.getByLabelText('display').textContent).toBe(shown)),
+    previous: () => screen.getByLabelText('previous').textContent,
   }
 }
 
@@ -40,7 +40,10 @@ describe('the calculator against the running service', () => {
   it('settles the pending operation on the next operator, without an equals', async () => {
     const it = calculator()
     await it.press('5', 'add', '3', 'multiply')
-    await it.settles('8')
+    // The answer is the left operand of the operator that confirmed it, so the display
+    // reads as the expression it has become rather than as a bare result.
+    await it.settles('8 ×')
+    expect(it.previous()).toBe('5 + 3')
   })
 
   // A leading operator takes the zero on the display as its left operand, so a leading
@@ -51,13 +54,15 @@ describe('the calculator against the running service', () => {
     await it.settles('-5')
   })
 
-  it('shows the expression above the result', async () => {
+  it('builds the expression in the display and lifts it to the pill on submit', async () => {
     const it = calculator()
     await it.press('3', '3', '0', 'multiply', '1', '.', '1', '6')
-    expect(it.expression()).toBe('330 × 1.16')
+    expect(screen.getByLabelText('display').textContent).toBe('330 × 1.16')
+    expect(it.previous()).toBe('')
 
     await it.press('equals')
     await it.settles('382.8')
+    expect(it.previous()).toBe('330 × 1.16')
   })
 
   // Nothing rounds anywhere between the keypad and the service, so the thirds come back
@@ -74,7 +79,7 @@ describe('the calculator against the running service', () => {
   it('reads a percent as a hundredth', async () => {
     const it = calculator()
     await it.press('2', '0', '0', 'multiply', '1', '0', 'percent')
-    await it.settles('0.1')
+    await it.settles('200 × 0.1')
 
     await it.press('equals')
     await it.settles('20')
