@@ -5,7 +5,7 @@ import type { Key, Operator } from './key'
 import type { Failure, Outcome } from './outcome'
 import type { components } from '../api/schema'
 
-type Calculation = components['schemas']['BinaryOperation']
+export type Calculation = components['schemas']['BinaryOperation']
 
 /**
  * What the display is holding, and — the load-bearing part — whether it counts as an
