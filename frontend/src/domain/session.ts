@@ -52,8 +52,7 @@ export type Session = Readonly<{
   pending: Option<Pending>
   /**
    * The last calculation equals settled, kept whole: its operator and right operand
-   * are what a second equals replays, and all three parts are what the display shows
-   * on the line above the result.
+   * are what a second equals replays.
    */
   repeat: Option<Calculation>
   /**
