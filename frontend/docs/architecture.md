@@ -52,12 +52,19 @@ Recognisable calculator behaviour, stated once (ADR 11):
 
 ## Display
 
+The main display holds the expression as it is being built — a committed operand, its
+operator, and the operand under them once there is one — and the result itself once a
+calculation is submitted (ADR 11). A pill above it holds the last calculation the user
+composed, whole: operator and both operands. `%` and `±` issue calculations of their
+own, on the user's behalf, but never reach the pill. No `=` is rendered.
+
 The exact rational crosses the wire; how many digits to show is this side's decision
 (ADR 6). `toDecimal` does long division over native `BigInt` to at most
 `VITE_DISPLAY_DECIMALS` places, truncating toward zero rather than rounding, dropping
 trailing zeros, and appending `…` exactly when the value carries digits past the cut —
-so every digit shown is an exact prefix, never a rounded lie. The exact fraction is
-always one tap away, and it is the same string the endpoint would accept back.
+so every digit shown is an exact prefix, never a rounded lie. The exact fraction is one
+tap away — live once a result is showing, inert while the display holds an expression —
+and it is the same string the endpoint would accept back.
 
 ## Testing
 
