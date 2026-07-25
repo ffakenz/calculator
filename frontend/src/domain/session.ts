@@ -43,9 +43,16 @@ export type Status =
 /**
  * A left operand and the operator waiting on its right. The two are held together
  * because neither means anything alone — which is also why two operators can never
- * be pending at once.
+ * be pending at once. `restore` is what the display was showing when the operator froze
+ * it, so deleting that operator is a step back rather than a step sideways: a literal
+ * comes back as the literal it was, still editable, and a computed answer comes back as
+ * an answer.
  */
-type Pending = { readonly left: string; readonly operator: Operator }
+type Pending = {
+  readonly left: string
+  readonly operator: Operator
+  readonly restore: Showing
+}
 
 export type Session = Readonly<{
   display: Showing
@@ -136,7 +143,13 @@ export const applyOutcome = (session: Session, outcome: Outcome): Session => {
       return {
         ...idle,
         display: { showing: 'held', value: outcome.result },
-        pending: some({ left: outcome.result, operator: session.status.awaiting.operator }),
+        pending: some({
+          left: outcome.result,
+          operator: session.status.awaiting.operator,
+          // The answer is what this operator froze — deleting it hands back the number
+          // that was computed, not the literal that went into computing it.
+          restore: { showing: 'answered', value: outcome.result },
+        }),
         last: some(session.status.awaiting.calculation),
       }
     case 'settle':
@@ -167,7 +180,11 @@ const operate = (session: Session, operator: Operator): Step => {
   if (session.pending.some) return quiet({ ...session, pending: some({ ...session.pending.value, operator }) })
   // Nothing is pending, so whatever is showing becomes the left operand — the starting
   // zero included. That is where a leading minus gets its meaning: 0 − n is −n.
-  return quiet({ ...session, display: held(session), pending: some({ left: current(session), operator }) })
+  return quiet({
+    ...session,
+    display: held(session),
+    pending: some({ left: current(session), operator, restore: session.display }),
+  })
 }
 
 /**
@@ -203,7 +220,7 @@ const erase = (session: Session): Step => {
   if (session.pending.some) {
     return quiet({
       ...session,
-      display: { showing: 'answered', value: session.pending.value.left },
+      display: session.pending.value.restore,
       pending: none,
       // Unwinding past an operator is not the place to remember one for equals to replay.
       repeat: none,

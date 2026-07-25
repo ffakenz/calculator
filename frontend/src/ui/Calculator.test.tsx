@@ -129,6 +129,31 @@ describe('the calculator display', () => {
     expect(it.display()).toBe('2 +')
   })
 
+  // Committing an operator freezes the literal under it; deleting that operator has to
+  // hand the same literal back still editable, or the digits typed before it are lost.
+  it('hands the literal back editable when its operator is deleted', async () => {
+    const it = calculator()
+    await it.press('2', 'add', 'backspace')
+    expect(it.display()).toBe('2')
+
+    await it.press('.', '5')
+    expect(it.display()).toBe('2.5')
+  })
+
+  // The same delete over a computed left operand must not hand back the literal that
+  // produced it — 8 is what is showing, and a result is not editable.
+  it('hands back the answer, not the typed operand, when the left was computed', async () => {
+    const it = calculator(answering('8'))
+    await it.press('5', 'add', '3', 'multiply')
+    expect(it.display()).toBe('8 ×')
+
+    await it.press('backspace')
+    expect(it.display()).toBe('8')
+
+    await it.press('.')
+    expect(it.display()).toBe('0.')
+  })
+
   it('reports a failure and recovers on clear', async () => {
     const it = calculator(failing({ code: 'DIVISION_BY_ZERO', message: 'division by zero' }))
     await it.press('1', 'divide', '0', 'equals')
