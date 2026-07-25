@@ -117,6 +117,18 @@ describe('the calculator display', () => {
     expect(it.previous()).toBe('')
   })
 
+  // A literal deleted back to nothing is still being typed, and is still an operand the
+  // fold would confirm with. The expression must not spell it: showing its zero would put
+  // back the digit that was just deleted.
+  it('stops spelling the operand once it has been deleted away', async () => {
+    const it = calculator()
+    await it.press('2', 'add', '2')
+    expect(it.display()).toBe('2 + 2')
+
+    await it.press('backspace')
+    expect(it.display()).toBe('2 +')
+  })
+
   it('reports a failure and recovers on clear', async () => {
     const it = calculator(failing({ code: 'DIVISION_BY_ZERO', message: 'division by zero' }))
     await it.press('1', 'divide', '0', 'equals')

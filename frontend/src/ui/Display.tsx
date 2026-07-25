@@ -1,8 +1,8 @@
-import { text } from '../domain/entry'
+import { isBlank, text } from '../domain/entry'
 import { none, some, type Option } from '../domain/option'
 import type { Failure } from '../domain/outcome'
 import { parseRational, toDecimal, toExact } from '../domain/rational'
-import { isOperand, type Calculation, type Session } from '../domain/session'
+import { isOperand, type Calculation, type Session, type Showing } from '../domain/session'
 import { OPERATOR_FACES } from './layout'
 
 type Props = Readonly<{
@@ -68,8 +68,16 @@ const displayOf = (session: Session, decimals: number, exact: boolean): string =
   if (!session.pending.some) return showing
   const { left, operator } = session.pending.value
   const head = `${render(left, decimals, false)} ${OPERATOR_FACES[operator]}`
-  return isOperand(session.display) ? `${head} ${showing}` : head
+  return spells(session.display) ? `${head} ${showing}` : head
 }
+
+/**
+ * An operand the expression should spell out. A literal deleted back to nothing is still
+ * being typed, and is still an operand the fold would confirm with — but spelling its zero
+ * would put back the very digit that was just deleted.
+ */
+const spells = (display: Showing): boolean =>
+  isOperand(display) && !(display.showing === 'typing' && isBlank(display.entry))
 
 /**
  * A literal still being typed is shown exactly as typed — a trailing point included,
