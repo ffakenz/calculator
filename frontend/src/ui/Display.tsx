@@ -90,7 +90,7 @@ const previousOf = (calculation: Calculation, decimals: number): string => {
 
 /** Whether what is showing is a value in its own right, rather than an expression. */
 const isResult = (session: Session): boolean =>
-  !session.pending.some && (session.display.showing === 'held' || session.display.showing === 'answered')
+  !session.pending.some && session.display.showing === 'answered'
 
 const render = (operand: string, decimals: number, exact: boolean): string => {
   const value = parseRational(operand)
