@@ -331,4 +331,20 @@ describe('the session as a fold over keypresses', () => {
       some({ kind: 'binary', operator: 'add', left: '12', right: '34' }),
     )
   })
+
+  // Unwinding past an operator is not the place to remember one for equals to replay:
+  // what it would replay was settled and then stepped back out of.
+  it('leaves nothing for equals to replay after unwinding past an operator', () => {
+    const { press, fold } = driven([{ ok: true, result: '8' }])
+    const settled = fold([
+      ...typed('5'),
+      { press: 'operator', operator: 'add' },
+      ...typed('3'),
+      { press: 'equals' },
+    ])
+    expect(settled.sent).toEqual([{ kind: 'binary', operator: 'add', left: '5', right: '3' }])
+
+    const unwound = press(press(settled, { press: 'operator', operator: 'add' }), { press: 'backspace' })
+    expect(press(unwound, { press: 'equals' }).sent).toEqual(settled.sent)
+  })
 })
