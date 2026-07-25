@@ -26,13 +26,14 @@ jobs:
       # GOEXPERIMENT=jsonv2 comes from the Makefile.
       - run: make ci
 
-      # The frontend's contract tests, against the stack compose.yml serves.
-      # Outside `ci` so the local commit gate needs no docker; run here so nothing
-      # reaches main unproven against the real service.
-      - run: make frontend-integration
-
       - run: make backend-cover
 
       - run: make frontend-cover
 
       - run: make frontend-build
+
+      # The frontend's contract tests, against the stack compose.yml serves. Outside
+      # `ci` so the local commit gate needs no docker; run here so nothing reaches main
+      # unproven against the real service. Last because it is the slowest step and the
+      # only one that builds images — everything cheap has already had its say.
+      - run: make frontend-integration
