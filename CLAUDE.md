@@ -81,7 +81,12 @@ not merely "optional" (ADR 0002, 0003).
 - A physical calculator's keypad, responsive with basic mobile support. Keys fold
   into a session (ADR 0011); an operator **confirms and continues**, so `=` is never
   required, and each completed operation is one call whose answer is carried into the
-  next (ADR 0010). Illegal input is unrepresentable rather than validated: the literal
+  next (ADR 0010).
+  The main display holds the expression as it is built — the committed operand, its
+  operator, and the operand under them once there is one — and the result once one is
+  submitted; a pill above it holds the last calculation the user composed. The display
+  renders no `=`.
+  Illegal input is unrepresentable rather than validated: the literal
   being typed takes one decimal point, is never empty, and deletes back to `0`;
   deleting past that unwinds the operator and then the operand under it. The first
   operator takes whatever is showing as its left operand, so a leading minus makes a
@@ -89,7 +94,8 @@ not merely "optional" (ADR 0002, 0003).
   digits, `+ - * /`, `=`/Enter, `c`/Escape for AC, Backspace, `%`, `n`.
 - Renders the exact result to at most `VITE_DISPLAY_DECIMALS` places (default 12),
   truncated toward zero rather than rounded, trailing zeros trimmed, appending `…`
-  when nonzero digits continue; the exact fraction is one tap away. Long division via
+  when nonzero digits continue; the exact fraction is one tap away — live once a
+  result is showing, inert while the display holds an expression. Long division via
   native `BigInt` — no dependency (ADR 0006).
 - `%` divides what is showing by a hundred and `±` on an answered value subtracts it
   from zero — both ordinary chained calls. While a literal is being typed, `±` edits

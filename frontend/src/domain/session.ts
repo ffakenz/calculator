@@ -5,7 +5,7 @@ import type { Key, Operator } from './key'
 import type { Failure, Outcome } from './outcome'
 import type { components } from '../api/schema'
 
-type Calculation = components['schemas']['BinaryOperation']
+export type Calculation = components['schemas']['BinaryOperation']
 
 /**
  * What the display is holding, and — the load-bearing part — whether it counts as an
@@ -28,10 +28,12 @@ export type Showing =
   | { readonly showing: 'answered'; readonly value: string }
 
 /** What a result is wanted for — decided when the calculation is sent, applied when it lands. */
-type Awaiting =
+type Reason =
   | { readonly then: 'hold'; readonly operator: Operator }
   | { readonly then: 'settle' }
   | { readonly then: 'substitute' }
+
+type Awaiting = Reason & { readonly calculation: Calculation }
 
 export type Status =
   | { readonly status: 'idle' }
@@ -41,19 +43,31 @@ export type Status =
 /**
  * A left operand and the operator waiting on its right. The two are held together
  * because neither means anything alone — which is also why two operators can never
- * be pending at once.
+ * be pending at once. `restore` is what the display was showing when the operator froze
+ * it, so deleting that operator is a step back rather than a step sideways: a literal
+ * comes back as the literal it was, still editable, and a computed answer comes back as
+ * an answer.
  */
-type Pending = { readonly left: string; readonly operator: Operator }
+type Pending = {
+  readonly left: string
+  readonly operator: Operator
+  readonly restore: Showing
+}
 
 export type Session = Readonly<{
   display: Showing
   pending: Option<Pending>
   /**
    * The last calculation equals settled, kept whole: its operator and right operand
-   * are what a second equals replays, and all three parts are what the display shows
-   * on the line above the result.
+   * are what a second equals replays.
    */
   repeat: Option<Calculation>
+  /**
+   * The last calculation the user composed — an operator confirming one, or an equals
+   * settling one. The percent and sign-flip calls the calculator issues on their behalf
+   * are not theirs and do not land here. This is what the display shows above the result.
+   */
+  last: Option<Calculation>
   status: Status
 }>
 
@@ -70,6 +84,7 @@ export const initial: Session = {
   display: { showing: 'fresh' },
   pending: none,
   repeat: none,
+  last: none,
   status: { status: 'idle' },
 }
 
@@ -87,7 +102,7 @@ export const current = (session: Session): string => {
 }
 
 /** Whether what is showing is an operand the pending operation can be confirmed with. */
-const isOperand = (display: Showing): boolean =>
+export const isOperand = (display: Showing): boolean =>
   display.showing === 'typing' || display.showing === 'answered'
 
 export const reduce = (session: Session, key: Key): Step => {
@@ -128,10 +143,22 @@ export const applyOutcome = (session: Session, outcome: Outcome): Session => {
       return {
         ...idle,
         display: { showing: 'held', value: outcome.result },
-        pending: some({ left: outcome.result, operator: session.status.awaiting.operator }),
+        pending: some({
+          left: outcome.result,
+          operator: session.status.awaiting.operator,
+          // The answer is what this operator froze — deleting it hands back the number
+          // that was computed, not the literal that went into computing it.
+          restore: { showing: 'answered', value: outcome.result },
+        }),
+        last: some(session.status.awaiting.calculation),
       }
     case 'settle':
-      return { ...idle, display: { showing: 'answered', value: outcome.result }, pending: none }
+      return {
+        ...idle,
+        display: { showing: 'answered', value: outcome.result },
+        pending: none,
+        last: some(session.status.awaiting.calculation),
+      }
     // A percent or a sign flip leaves the pending operation alone and replaces what is
     // showing, which makes the answer that operation's right operand.
     case 'substitute':
@@ -153,7 +180,11 @@ const operate = (session: Session, operator: Operator): Step => {
   if (session.pending.some) return quiet({ ...session, pending: some({ ...session.pending.value, operator }) })
   // Nothing is pending, so whatever is showing becomes the left operand — the starting
   // zero included. That is where a leading minus gets its meaning: 0 − n is −n.
-  return quiet({ ...session, display: held(session), pending: some({ left: current(session), operator }) })
+  return quiet({
+    ...session,
+    display: held(session),
+    pending: some({ left: current(session), operator, restore: session.display }),
+  })
 }
 
 /**
@@ -189,7 +220,7 @@ const erase = (session: Session): Step => {
   if (session.pending.some) {
     return quiet({
       ...session,
-      display: { showing: 'answered', value: session.pending.value.left },
+      display: session.pending.value.restore,
       pending: none,
       // Unwinding past an operator is not the place to remember one for equals to replay.
       repeat: none,
@@ -211,8 +242,8 @@ const negate = (session: Session): Step => {
   return quiet({ ...session, display: typing(editable(session), entry.negate) })
 }
 
-const send = (session: Session, calculation: Calculation, awaiting: Awaiting): Step => ({
-  session: { ...session, status: { status: 'awaiting', awaiting } },
+const send = (session: Session, calculation: Calculation, reason: Reason): Step => ({
+  session: { ...session, status: { status: 'awaiting', awaiting: { ...reason, calculation } } },
   command: { run: 'evaluate', calculation },
 })
 

@@ -53,8 +53,8 @@ const calculator = (port: Port = answering('42')) => {
     type: async (...keystrokes: readonly string[]) => {
       for (const keystroke of keystrokes) await user.keyboard(keystroke)
     },
-    value: () => screen.getByLabelText('value').textContent,
-    expression: () => screen.getByLabelText('expression').textContent,
+    display: () => screen.getByLabelText('display').textContent,
+    previous: () => screen.getByLabelText('previous').textContent,
   }
 }
 
@@ -62,7 +62,7 @@ const calculator = (port: Port = answering('42')) => {
 const drive = async (run: (pad: ReturnType<typeof calculator>) => Promise<void>) => {
   const pad = calculator()
   await run(pad)
-  const shown = pad.value()
+  const shown = pad.display()
   cleanup()
   return shown
 }
@@ -74,16 +74,84 @@ describe('the calculator display', () => {
   it('renders a returned result as a decimal, the exact fraction one tap away', async () => {
     const it = calculator(answering('1/3'))
     await it.press('1', 'divide', '3', 'equals')
-    expect(it.value()).toBe('0.333333333333…')
+    expect(it.display()).toBe('0.333333333333…')
 
-    await it.press('value')
-    expect(it.value()).toBe('1/3')
+    await it.press('display')
+    expect(it.display()).toBe('1/3')
   })
 
-  it('shows the expression above the result', async () => {
+  // The expression builds up in the main display as it is typed; the pill above holds
+  // only what has already been computed, and never an equals sign.
+  it('builds the expression in the display and lifts it to the pill on submit', async () => {
+    const it = calculator(answering('382.8'))
+    await it.press('3', '3', '0')
+    expect(it.display()).toBe('330')
+    expect(it.previous()).toBe('')
+
+    await it.press('multiply')
+    expect(it.display()).toBe('330 ×')
+
+    await it.press('1', '.', '1', '6')
+    expect(it.display()).toBe('330 × 1.16')
+    expect(it.previous()).toBe('')
+
+    await it.press('equals')
+    expect(it.display()).toBe('382.8')
+    expect(it.previous()).toBe('330 × 1.16')
+  })
+
+  it('keeps the previous calculation in the pill while the next one is built', async () => {
+    const it = calculator(answering('382.8'))
+    await it.press('3', '3', '0', 'multiply', '1', '.', '1', '6', 'equals')
+    await it.press('add', '5')
+
+    expect(it.display()).toBe('382.8 + 5')
+    expect(it.previous()).toBe('330 × 1.16')
+  })
+
+  it('shows a percent as the operand it substitutes, without recording it', async () => {
+    const it = calculator(answering('0.1'))
+    await it.press('2', '0', '0', 'multiply', '1', '0', 'percent')
+
+    expect(it.display()).toBe('200 × 0.1')
+    expect(it.previous()).toBe('')
+  })
+
+  // A literal deleted back to nothing is still being typed, and is still an operand the
+  // fold would confirm with. The expression must not spell it: showing its zero would put
+  // back the digit that was just deleted.
+  it('stops spelling the operand once it has been deleted away', async () => {
     const it = calculator()
-    await it.press('3', '3', '0', 'multiply', '1', '.', '1', '6')
-    expect(it.expression()).toBe('330 × 1.16')
+    await it.press('2', 'add', '2')
+    expect(it.display()).toBe('2 + 2')
+
+    await it.press('backspace')
+    expect(it.display()).toBe('2 +')
+  })
+
+  // Committing an operator freezes the literal under it; deleting that operator has to
+  // hand the same literal back still editable, or the digits typed before it are lost.
+  it('hands the literal back editable when its operator is deleted', async () => {
+    const it = calculator()
+    await it.press('2', 'add', 'backspace')
+    expect(it.display()).toBe('2')
+
+    await it.press('.', '5')
+    expect(it.display()).toBe('2.5')
+  })
+
+  // The same delete over a computed left operand must not hand back the literal that
+  // produced it — 8 is what is showing, and a result is not editable.
+  it('hands back the answer, not the typed operand, when the left was computed', async () => {
+    const it = calculator(answering('8'))
+    await it.press('5', 'add', '3', 'multiply')
+    expect(it.display()).toBe('8 ×')
+
+    await it.press('backspace')
+    expect(it.display()).toBe('8')
+
+    await it.press('.')
+    expect(it.display()).toBe('0.')
   })
 
   it('reports a failure and recovers on clear', async () => {
@@ -93,7 +161,7 @@ describe('the calculator display', () => {
 
     await it.press('clear')
     expect(screen.queryByRole('alert')).toBeNull()
-    expect(it.value()).toBe('0')
+    expect(it.display()).toBe('0')
   })
 
   it('reports a backend it cannot reach', async () => {
@@ -119,7 +187,7 @@ describe('the calculator display', () => {
     await act(async () => {
       answer({ ok: true, result: '3' })
     })
-    expect(it.value()).toBe('3')
+    expect(it.display()).toBe('3')
   })
 
   it('can always be cleared, even from a request that never comes back', async () => {
@@ -133,10 +201,10 @@ describe('the calculator display', () => {
     await it.press('1', 'add', '2', 'equals')
 
     await it.press('clear')
-    expect(it.value()).toBe('0')
+    expect(it.display()).toBe('0')
 
     await it.press('7', 'add', '1', 'equals')
-    expect(it.value()).toBe('42')
+    expect(it.display()).toBe('42')
   })
 
   // Rather than restate the alias table, put the two keypads side by side: whatever a
@@ -169,9 +237,9 @@ describe('the calculator display', () => {
 
     // A modifier means the keystroke belongs to the browser: c clears, ⌘C copies.
     await it.type('{Control>}c{/Control}', '{Meta>}c{/Meta}', '{Alt>}5{/Alt}')
-    expect(it.value()).toBe('5')
+    expect(it.display()).toBe('5')
 
     await it.type('q', 'A', '!', '{Tab}', '{ArrowLeft}')
-    expect(it.value()).toBe('5')
+    expect(it.display()).toBe('5')
   })
 })

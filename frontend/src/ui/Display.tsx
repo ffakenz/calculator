@@ -1,8 +1,8 @@
-import { text } from '../domain/entry'
+import { isBlank, text } from '../domain/entry'
 import { none, some, type Option } from '../domain/option'
 import type { Failure } from '../domain/outcome'
 import { parseRational, toDecimal, toExact } from '../domain/rational'
-import type { Session } from '../domain/session'
+import { isOperand, type Calculation, type Session, type Showing } from '../domain/session'
 import { OPERATOR_FACES } from './layout'
 
 type Props = Readonly<{
@@ -15,24 +15,32 @@ type Props = Readonly<{
 export const Display = ({ session, decimals, exact, onToggleExact }: Props) => {
   const failure: Option<Failure> =
     session.status.status === 'failed' ? some(session.status.error) : none
-  const value = valueOf(session, decimals, exact)
+  const shown = displayOf(session, decimals, exact)
 
   return (
     <div className="flex flex-col items-end gap-1 px-2 pt-4 pb-5">
-      <p
-        aria-label="expression"
-        className="min-h-7 w-full truncate text-right text-lg text-neutral-400 tabular-nums sm:text-xl"
-      >
-        {expressionOf(session, decimals)}
-      </p>
-      <button
-        type="button"
-        aria-label="value"
-        onClick={onToggleExact}
-        className={`w-full cursor-pointer truncate text-right font-light text-white tabular-nums ${sizeFor(value)}`}
-      >
-        {value}
-      </button>
+      {/* Tall enough for the pill at its largest, so the first result does not push the
+          keypad down. */}
+      <div aria-label="previous" className="flex h-8 w-full items-center justify-end">
+        {session.last.some && (
+          <span className="max-w-full truncate rounded-full bg-neutral-800 px-3 py-1 text-sm text-neutral-400 tabular-nums sm:text-base">
+            {previousOf(session.last.value, decimals)}
+          </span>
+        )}
+      </div>
+      {/* Held at the tallest bucket's height, so the row does not shrink when a long
+          expression shrinks the type. */}
+      <div className="flex h-15 w-full items-end justify-end">
+        <button
+          type="button"
+          aria-label="display"
+          onClick={onToggleExact}
+          disabled={!isResult(session)}
+          className={`max-w-full truncate text-right font-light text-white tabular-nums enabled:cursor-pointer ${sizeFor(shown)}`}
+        >
+          {shown}
+        </button>
+      </div>
       {/* Reserved whether or not it is filled, so a failure never moves the keypad. */}
       <div className="min-h-5">
         {failure.some && (
@@ -45,13 +53,37 @@ export const Display = ({ session, decimals, exact, onToggleExact }: Props) => {
   )
 }
 
-/** A long value shrinks to fit rather than being cut off, the way a calculator's does. */
-const sizeFor = (value: string): string => {
-  if (value.length <= 9) return 'text-6xl'
-  if (value.length <= 12) return 'text-5xl'
-  if (value.length <= 17) return 'text-4xl'
-  return 'text-3xl'
+/** A long expression shrinks to fit rather than being cut off, the way a calculator's does. */
+const sizeFor = (shown: string): string => {
+  if (shown.length <= 9) return 'text-6xl'
+  if (shown.length <= 12) return 'text-5xl'
+  if (shown.length <= 17) return 'text-4xl'
+  if (shown.length <= 24) return 'text-3xl'
+  return 'text-2xl'
 }
+
+/**
+ * The expression as it is being built — the committed left operand and its operator, then
+ * the operand under them once there is one. `isOperand` is what stops `330 ×` reading
+ * `330 × 330`: committing an operator freezes the display onto the very number it just
+ * took as its left operand, and that number is already spelled to the left of the operator.
+ * With nothing pending there is no expression, only whatever is showing.
+ */
+const displayOf = (session: Session, decimals: number, exact: boolean): string => {
+  const showing = shownOf(session, decimals, exact)
+  if (!session.pending.some) return showing
+  const { left, operator } = session.pending.value
+  const head = `${render(left, decimals, false)} ${OPERATOR_FACES[operator]}`
+  return spells(session.display) ? `${head} ${showing}` : head
+}
+
+/**
+ * An operand the expression should spell out. A literal deleted back to nothing is still
+ * being typed, and is still an operand the fold would confirm with — but spelling its zero
+ * would put back the very digit that was just deleted.
+ */
+const spells = (display: Showing): boolean =>
+  isOperand(display) && !(display.showing === 'typing' && isBlank(display.entry))
 
 /**
  * A literal still being typed is shown exactly as typed — a trailing point included,
@@ -59,25 +91,20 @@ const sizeFor = (value: string): string => {
  * answered with, rendered to the configured number of places (ADR 6) unless the exact
  * fraction has been asked for.
  */
-const valueOf = (session: Session, decimals: number, exact: boolean): string => {
+const shownOf = (session: Session, decimals: number, exact: boolean): string => {
   if (session.display.showing === 'typing') return text(session.display.entry)
-  const value = session.display.showing === 'fresh' ? '0' : session.display.value
-  return render(value, decimals, exact)
+  if (session.display.showing === 'fresh') return render('0', decimals, exact)
+  return render(session.display.value, decimals, exact)
 }
 
-const expressionOf = (session: Session, decimals: number): string => {
-  if (session.pending.some) {
-    const { left, operator } = session.pending.value
-    const right = session.display.showing === 'typing' ? ` ${text(session.display.entry)}` : ''
-    return `${render(left, decimals, false)} ${OPERATOR_FACES[operator]}${right}`
-  }
-  // The settled expression stays up until a new number is started under it.
-  if (session.repeat.some && (session.display.showing === 'held' || session.display.showing === 'answered')) {
-    const { left, operator, right } = session.repeat.value
-    return `${render(left, decimals, false)} ${OPERATOR_FACES[operator]} ${render(right, decimals, false)} =`
-  }
-  return ''
+const previousOf = (calculation: Calculation, decimals: number): string => {
+  const { left, operator, right } = calculation
+  return `${render(left, decimals, false)} ${OPERATOR_FACES[operator]} ${render(right, decimals, false)}`
 }
+
+/** Whether what is showing is a value in its own right, rather than an expression. */
+const isResult = (session: Session): boolean =>
+  !session.pending.some && session.display.showing === 'answered'
 
 const render = (operand: string, decimals: number, exact: boolean): string => {
   const value = parseRational(operand)

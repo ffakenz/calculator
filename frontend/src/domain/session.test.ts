@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import fc from 'fast-check'
 
 import { applyOutcome, current, initial, reduce, type Session } from './session'
+import * as entry from './entry'
 import { some } from './option'
 import { parseRational, toExact } from './rational'
 import { DIGITS, isDigit, type Key, type Operator } from './key'
@@ -189,11 +190,19 @@ describe('the session as a fold over keypresses', () => {
     fc.assert(
       fc.property(operators, (operator) => {
         const led = driven(UNANSWERED).fold([{ press: 'operator', operator }])
-        expect(led.session.pending).toEqual(some({ left: '0', operator }))
+        expect(led.session.pending).toEqual(
+          some({ left: '0', operator, restore: { showing: 'fresh' } }),
+        )
         expect(led.sent).toEqual([])
 
         const flipped = driven(UNANSWERED).fold([{ press: 'negate' }, { press: 'operator', operator }])
-        expect(flipped.session.pending).toEqual(some({ left: '-0', operator }))
+        expect(flipped.session.pending).toEqual(
+          some({
+            left: '-0',
+            operator,
+            restore: { showing: 'typing', entry: entry.negate(entry.blank) },
+          }),
+        )
         expect(flipped.sent).toEqual([])
       }),
     )
@@ -214,6 +223,8 @@ describe('the session as a fold over keypresses', () => {
     )
   })
 
+  // Stepping out of the operator hands back the literal it froze, still being typed —
+  // so the digits under it are edited away one at a time, exactly as they were entered.
   it('steps out of a committed operator rather than stopping at it', () => {
     const { press, fold } = driven(UNANSWERED)
     const built = fold([...typed('12'), { press: 'operator', operator: 'add' }, ...typed('34')])
@@ -223,7 +234,10 @@ describe('the session as a fold over keypresses', () => {
     expect(current(erase(built, 2).session)).toBe('0')
     expect(current(erase(built, 3).session)).toBe('12')
     expect(erase(built, 3).session.pending.some).toBe(false)
-    expect(erase(built, 4).session).toEqual(initial)
+    expect(erase(built, 3).session.display.showing).toBe('typing')
+    expect(current(erase(built, 4).session)).toBe('1')
+    expect(current(erase(built, 5).session)).toBe('0')
+    expect(erase(built, 6).session).toEqual(initial)
   })
 
   // Nothing orders a keypress against a request already in flight, so an answer can
@@ -300,5 +314,51 @@ describe('the session as a fold over keypresses', () => {
         expect(current(foldChain(pressed))).toBe(`${expected}`)
       }),
     )
+  })
+
+  // The pill above the display shows the last calculation the user composed. A percent
+  // and a sign flip are the calculator's own arithmetic, issued on the user's behalf, so
+  // neither counts — which is the same predicate the history will read.
+  it('remembers the last composed calculation, never an implied one', () => {
+    const { press, fold } = driven([{ ok: true, result: '7' }])
+    const composed = fold([...typed('12'), { press: 'operator', operator: 'add' }, ...typed('34'), { press: 'equals' }])
+    expect(composed.session.last).toEqual(
+      some({ kind: 'binary', operator: 'add', left: '12', right: '34' }),
+    )
+
+    const percented = press(composed, { press: 'percent' })
+    expect(percented.session.last).toEqual(composed.session.last)
+
+    const negated = press(composed, { press: 'negate' })
+    expect(negated.session.last).toEqual(composed.session.last)
+  })
+
+  it('carries the last composed calculation across a chained operator', () => {
+    const { fold } = driven([{ ok: true, result: '46' }])
+    const chained = fold([
+      ...typed('12'),
+      { press: 'operator', operator: 'add' },
+      ...typed('34'),
+      { press: 'operator', operator: 'multiply' },
+    ])
+    expect(chained.session.last).toEqual(
+      some({ kind: 'binary', operator: 'add', left: '12', right: '34' }),
+    )
+  })
+
+  // Unwinding past an operator is not the place to remember one for equals to replay:
+  // what it would replay was settled and then stepped back out of.
+  it('leaves nothing for equals to replay after unwinding past an operator', () => {
+    const { press, fold } = driven([{ ok: true, result: '8' }])
+    const settled = fold([
+      ...typed('5'),
+      { press: 'operator', operator: 'add' },
+      ...typed('3'),
+      { press: 'equals' },
+    ])
+    expect(settled.sent).toEqual([{ kind: 'binary', operator: 'add', left: '5', right: '3' }])
+
+    const unwound = press(press(settled, { press: 'operator', operator: 'add' }), { press: 'backspace' })
+    expect(press(unwound, { press: 'equals' }).sent).toEqual(settled.sent)
   })
 })
