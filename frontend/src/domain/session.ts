@@ -28,10 +28,12 @@ export type Showing =
   | { readonly showing: 'answered'; readonly value: string }
 
 /** What a result is wanted for — decided when the calculation is sent, applied when it lands. */
-type Awaiting =
+type Reason =
   | { readonly then: 'hold'; readonly operator: Operator }
   | { readonly then: 'settle' }
   | { readonly then: 'substitute' }
+
+type Awaiting = Reason & { readonly calculation: Calculation }
 
 export type Status =
   | { readonly status: 'idle' }
@@ -211,8 +213,8 @@ const negate = (session: Session): Step => {
   return quiet({ ...session, display: typing(editable(session), entry.negate) })
 }
 
-const send = (session: Session, calculation: Calculation, awaiting: Awaiting): Step => ({
-  session: { ...session, status: { status: 'awaiting', awaiting } },
+const send = (session: Session, calculation: Calculation, reason: Reason): Step => ({
+  session: { ...session, status: { status: 'awaiting', awaiting: { ...reason, calculation } } },
   command: { run: 'evaluate', calculation },
 })
 
