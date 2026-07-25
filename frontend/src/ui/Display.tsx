@@ -19,22 +19,28 @@ export const Display = ({ session, decimals, exact, onToggleExact }: Props) => {
 
   return (
     <div className="flex flex-col items-end gap-1 px-2 pt-4 pb-5">
-      <div aria-label="previous" className="min-h-7 w-full text-right">
+      {/* Tall enough for the pill at its largest, so the first result does not push the
+          keypad down. */}
+      <div aria-label="previous" className="flex h-8 w-full items-center justify-end">
         {session.last.some && (
-          <span className="inline-block max-w-full truncate rounded-full bg-neutral-800 px-3 py-1 text-sm text-neutral-400 tabular-nums sm:text-base">
+          <span className="max-w-full truncate rounded-full bg-neutral-800 px-3 py-1 text-sm text-neutral-400 tabular-nums sm:text-base">
             {previousOf(session.last.value, decimals)}
           </span>
         )}
       </div>
-      <button
-        type="button"
-        aria-label="display"
-        onClick={onToggleExact}
-        disabled={!isResult(session)}
-        className={`w-full truncate text-right font-light text-white tabular-nums enabled:cursor-pointer ${sizeFor(shown)}`}
-      >
-        {shown}
-      </button>
+      {/* Held at the tallest bucket's height, so the row does not shrink when a long
+          expression shrinks the type. */}
+      <div className="flex h-15 w-full items-end justify-end">
+        <button
+          type="button"
+          aria-label="display"
+          onClick={onToggleExact}
+          disabled={!isResult(session)}
+          className={`max-w-full truncate text-right font-light text-white tabular-nums enabled:cursor-pointer ${sizeFor(shown)}`}
+        >
+          {shown}
+        </button>
+      </div>
       {/* Reserved whether or not it is filled, so a failure never moves the keypad. */}
       <div className="min-h-5">
         {failure.some && (
