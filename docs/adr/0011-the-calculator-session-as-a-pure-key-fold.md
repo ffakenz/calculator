@@ -75,3 +75,7 @@ right exactly — get tested, if at all, one example at a time.
   it is the same bookkeeping an `await` would hide.
 - A second dependency now exists that must be kept out of production. The check is
   mechanical, but it is a standing obligation rather than a one-time argument.
+- The session remembers the last calculation the user *composed* (`last`), distinct from
+  the one a second equals replays (`repeat`): an operator confirming a pending operation
+  sets the first and not the second. The percent and sign-flip calls the calculator issues
+  on the user's behalf set neither.

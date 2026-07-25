@@ -81,7 +81,11 @@ not merely "optional" (ADR 0002, 0003).
 - A physical calculator's keypad, responsive with basic mobile support. Keys fold
   into a session (ADR 0011); an operator **confirms and continues**, so `=` is never
   required, and each completed operation is one call whose answer is carried into the
-  next (ADR 0010). Illegal input is unrepresentable rather than validated: the literal
+  next (ADR 0010).
+  The main display holds the expression as it is built — the committed operand, its
+  operator, and the operand being typed — and the result once one is submitted; a pill
+  above it holds the last calculation the user composed. An `=` is rendered nowhere.
+  Illegal input is unrepresentable rather than validated: the literal
   being typed takes one decimal point, is never empty, and deletes back to `0`;
   deleting past that unwinds the operator and then the operand under it. The first
   operator takes whatever is showing as its left operand, so a leading minus makes a
