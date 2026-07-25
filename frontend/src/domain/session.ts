@@ -56,6 +56,12 @@ export type Session = Readonly<{
    * on the line above the result.
    */
   repeat: Option<Calculation>
+  /**
+   * The last calculation the user composed — an operator confirming one, or an equals
+   * settling one. The percent and sign-flip calls the calculator issues on their behalf
+   * are not theirs and do not land here. This is what the display shows above the result.
+   */
+  last: Option<Calculation>
   status: Status
 }>
 
@@ -72,6 +78,7 @@ export const initial: Session = {
   display: { showing: 'fresh' },
   pending: none,
   repeat: none,
+  last: none,
   status: { status: 'idle' },
 }
 
@@ -131,9 +138,15 @@ export const applyOutcome = (session: Session, outcome: Outcome): Session => {
         ...idle,
         display: { showing: 'held', value: outcome.result },
         pending: some({ left: outcome.result, operator: session.status.awaiting.operator }),
+        last: some(session.status.awaiting.calculation),
       }
     case 'settle':
-      return { ...idle, display: { showing: 'answered', value: outcome.result }, pending: none }
+      return {
+        ...idle,
+        display: { showing: 'answered', value: outcome.result },
+        pending: none,
+        last: some(session.status.awaiting.calculation),
+      }
     // A percent or a sign flip leaves the pending operation alone and replaces what is
     // showing, which makes the answer that operation's right operand.
     case 'substitute':

@@ -301,4 +301,34 @@ describe('the session as a fold over keypresses', () => {
       }),
     )
   })
+
+  // The pill above the display shows the last calculation the user composed. A percent
+  // and a sign flip are the calculator's own arithmetic, issued on the user's behalf, so
+  // neither counts — which is the same predicate the history will read.
+  it('remembers the last composed calculation, never an implied one', () => {
+    const { press, fold } = driven([{ ok: true, result: '7' }])
+    const composed = fold([...typed('12'), { press: 'operator', operator: 'add' }, ...typed('34'), { press: 'equals' }])
+    expect(composed.session.last).toEqual(
+      some({ kind: 'binary', operator: 'add', left: '12', right: '34' }),
+    )
+
+    const percented = press(composed, { press: 'percent' })
+    expect(percented.session.last).toEqual(composed.session.last)
+
+    const negated = press(composed, { press: 'negate' })
+    expect(negated.session.last).toEqual(composed.session.last)
+  })
+
+  it('carries the last composed calculation across a chained operator', () => {
+    const { fold } = driven([{ ok: true, result: '46' }])
+    const chained = fold([
+      ...typed('12'),
+      { press: 'operator', operator: 'add' },
+      ...typed('34'),
+      { press: 'operator', operator: 'multiply' },
+    ])
+    expect(chained.session.last).toEqual(
+      some({ kind: 'binary', operator: 'add', left: '12', right: '34' }),
+    )
+  })
 })
