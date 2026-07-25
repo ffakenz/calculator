@@ -93,7 +93,8 @@ not merely "optional" (ADR 0002, 0003).
   digits, `+ - * /`, `=`/Enter, `c`/Escape for AC, Backspace, `%`, `n`.
 - Renders the exact result to at most `VITE_DISPLAY_DECIMALS` places (default 12),
   truncated toward zero rather than rounded, trailing zeros trimmed, appending `…`
-  when nonzero digits continue; the exact fraction is one tap away. Long division via
+  when nonzero digits continue; the exact fraction is one tap away — live once a
+  result is showing, inert while the display holds an expression. Long division via
   native `BigInt` — no dependency (ADR 0006).
 - `%` divides what is showing by a hundred and `±` on an answered value subtracts it
   from zero — both ordinary chained calls. While a literal is being typed, `±` edits
