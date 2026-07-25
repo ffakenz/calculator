@@ -96,7 +96,7 @@ export const current = (session: Session): string => {
 }
 
 /** Whether what is showing is an operand the pending operation can be confirmed with. */
-const isOperand = (display: Showing): boolean =>
+export const isOperand = (display: Showing): boolean =>
   display.showing === 'typing' || display.showing === 'answered'
 
 export const reduce = (session: Session, key: Key): Step => {

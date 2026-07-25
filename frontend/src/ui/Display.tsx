@@ -2,7 +2,7 @@ import { text } from '../domain/entry'
 import { none, some, type Option } from '../domain/option'
 import type { Failure } from '../domain/outcome'
 import { parseRational, toDecimal, toExact } from '../domain/rational'
-import type { Calculation, Session, Showing } from '../domain/session'
+import { isOperand, type Calculation, type Session } from '../domain/session'
 import { OPERATOR_FACES } from './layout'
 
 type Props = Readonly<{
@@ -91,10 +91,6 @@ const previousOf = (calculation: Calculation, decimals: number): string => {
 /** Whether what is showing is a value in its own right, rather than an expression. */
 const isResult = (session: Session): boolean =>
   !session.pending.some && (session.display.showing === 'held' || session.display.showing === 'answered')
-
-/** Whether what is showing stands as the pending operation's right operand. */
-const isOperand = (display: Showing): boolean =>
-  display.showing === 'typing' || display.showing === 'answered'
 
 const render = (operand: string, decimals: number, exact: boolean): string => {
   const value = parseRational(operand)
