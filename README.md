@@ -368,10 +368,10 @@ make frontend-integration  # compose up → the integration suite → compose do
 make frontend-cover        # coverage report
 ```
 
-**98.5%** of statements and **100%** of functions outside the composition root; the
+**98.1%** of statements and **100%** of functions outside the composition root; the
 pure core is at 99.3%. What is uncovered is a handful of totality guards for states the
 app cannot reach but the compiler cannot rule out — each commented where it sits — and
-the largest of the display's font-size buckets. The figure is the fast suite's alone;
+the two largest of the display's font-size buckets. The figure is the fast suite's alone;
 the integration suite adds assurance the pair works, not lines. The report is browsable:
 `make frontend-cover` writes `frontend/coverage/index.html`. `make frontend-deps` fails the build if
 any production module reaches `fast-check`, `vitest` or Testing Library, directly or

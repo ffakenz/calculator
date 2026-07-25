@@ -83,8 +83,9 @@ not merely "optional" (ADR 0002, 0003).
   required, and each completed operation is one call whose answer is carried into the
   next (ADR 0010).
   The main display holds the expression as it is built — the committed operand, its
-  operator, and the operand being typed — and the result once one is submitted; a pill
-  above it holds the last calculation the user composed. An `=` is rendered nowhere.
+  operator, and the operand under them once there is one — and the result once one is
+  submitted; a pill above it holds the last calculation the user composed. The display
+  renders no `=`.
   Illegal input is unrepresentable rather than validated: the literal
   being typed takes one decimal point, is never empty, and deletes back to `0`;
   deleting past that unwinds the operator and then the operand under it. The first
