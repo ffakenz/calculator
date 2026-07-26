@@ -127,6 +127,10 @@ The result is shown to `VITE_DISPLAY_DECIMALS` places, truncated rather than rou
 with `…` when digits continue past the cut — every digit shown is an exact prefix.
 Tapping the result shows the exact fraction instead.
 
+A clock icon opens a panel over the keypad holding a tape of every calculation the
+session has composed, oldest first, with a marked separator wherever AC or a delete
+cleared something ([ADR 12](docs/adr/0012-session-history-beside-the-session.md)).
+
 ## The API
 
 One endpoint, `POST /api/v1/calculations`. The request is an operation union
@@ -247,13 +251,18 @@ design narrative is [`docs/architecture.md`](docs/architecture.md).
 | [9 — Schema validation in the contract tests](docs/adr/0009-schema-validation-in-the-contract-tests.md) | Responses are validated against the whole schema, so ADR 7's contract is enforced rather than asserted piecemeal. The one test-only dependency. |
 | [10 — Every result is a valid operand](docs/adr/0010-every-result-is-a-valid-operand.md) | A calculator chains, so the service must accept what it produces. Widening the operand grammar to exact rationals makes a chain of calls exact end to end. |
 | [11 — The calculator session as a pure key-fold](docs/adr/0011-the-calculator-session-as-a-pure-key-fold.md) | The interesting part of the frontend is a state machine. Keeping it pure and describing effects rather than performing them makes the whole UX provable without a browser. |
+| [12 — Session history beside the session](docs/adr/0012-session-history-beside-the-session.md) | A tape of what was calculated, folded beside the session rather than held inside it, so AC and delete keep exactly the proofs they had before it existed. |
 
 ### Assumptions
 
 - **v1 is one operation per request** — chaining is the client's business, and true
   operator precedence waits for the deferred `expression` variant.
-- **v1 is stateless.** No history, no accumulator; the repository port is reserved in
-  ADR 8 and ships no code until something needs it.
+- **The service is stateless.** No accumulator, and nothing server-side remembers a
+  calculation once it has been answered; the repository port is reserved in ADR 8 and
+  ships no code until something needs it. The frontend keeps its own history — a
+  client-side, in-memory tape, per tab
+  ([ADR 12](docs/adr/0012-session-history-beside-the-session.md)) — which is the
+  SPA's memory, not the service's.
 - **`POST` stands in for `QUERY`,** which is what a safe, idempotent calculation
   actually wants — browsers cannot carry it yet. The body is identical under both.
 - **The composed stack is same-origin, so CORS is a development concern.**

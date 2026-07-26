@@ -103,4 +103,20 @@ describe('the calculator against the running service', () => {
     expect(screen.queryByRole('alert')).toBeNull()
     await it.settles('0')
   })
+
+  it('keeps a tape of the session, across a clear, against the real service', async () => {
+    const it = calculator()
+    await it.press('1', '2', 'add', '8', 'equals')
+    await it.settles('20')
+
+    await it.press('clear')
+    await it.press('3', 'multiply', '4', 'equals')
+    await it.settles('12')
+
+    await it.press('history')
+    const tape = screen.getByRole('dialog', { name: 'history' })
+    expect(tape.textContent).toContain('12 + 8')
+    expect(tape.textContent).toContain('3 × 4')
+    expect(screen.getByLabelText('cleared')).toBeInTheDocument()
+  })
 })

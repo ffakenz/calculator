@@ -33,7 +33,7 @@ type Reason =
   | { readonly then: 'settle' }
   | { readonly then: 'substitute' }
 
-type Awaiting = Reason & { readonly calculation: Calculation }
+export type Awaiting = Reason & { readonly calculation: Calculation }
 
 export type Status =
   | { readonly status: 'idle' }

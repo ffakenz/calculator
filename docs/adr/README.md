@@ -27,3 +27,4 @@ why we keep these.
 - [9. Schema Validation in the Contract Tests](0009-schema-validation-in-the-contract-tests.md)
 - [10. Every Result Is a Valid Operand](0010-every-result-is-a-valid-operand.md)
 - [11. The Calculator Session as a Pure Key-Fold](0011-the-calculator-session-as-a-pure-key-fold.md)
+- [12. Session History Beside the Session](0012-session-history-beside-the-session.md)

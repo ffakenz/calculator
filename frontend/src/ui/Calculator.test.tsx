@@ -242,4 +242,78 @@ describe('the calculator display', () => {
     await it.type('q', 'A', '!', '{Tab}', '{ArrowLeft}')
     expect(it.display()).toBe('5')
   })
+
+  it('keeps a tape of what was composed, oldest first, and survives a clear', async () => {
+    const it = calculator(answering('3'))
+    await it.press('1', 'add', '2', 'equals')
+    await it.press('clear')
+    await it.press('9', 'multiply', '4', 'equals')
+
+    await it.press('history')
+    const tape = screen.getByRole('dialog', { name: 'history' })
+    const content = tape.textContent ?? ''
+    expect(content).toContain('1 + 2')
+    expect(content).toContain('9 × 4')
+    expect(screen.getByLabelText('cleared')).toBeInTheDocument()
+    // Oldest first: the calculation composed before the clear has to render before
+    // the one composed after it, not just appear somewhere in the panel.
+    expect(content.indexOf('1 + 2')).toBeLessThan(content.indexOf('9 × 4'))
+  })
+
+  it('leaves the percent it issues on the user’s behalf off the tape', async () => {
+    const it = calculator(answering('0.1'))
+    await it.press('2', '0', '0', 'multiply', '1', '0', 'percent')
+
+    await it.press('history')
+    const tape = screen.getByRole('dialog', { name: 'history' })
+    expect(tape.textContent).not.toContain('÷ 100')
+  })
+
+  it('shows a failure on the tape beside what caused it', async () => {
+    const it = calculator(failing({ code: 'DIVISION_BY_ZERO', message: 'division by zero' }))
+    await it.press('1', 'divide', '0', 'equals')
+
+    await it.press('history')
+    const tape = screen.getByRole('dialog', { name: 'history' })
+    expect(tape.textContent).toContain('1 ÷ 0')
+    expect(tape.textContent).toMatch(/division by zero/i)
+  })
+
+  it('moves focus into the panel on open, and back to the clock on close', async () => {
+    const it = calculator()
+    await it.press('history')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'close history' }))
+
+    await it.press('close history')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'history' }))
+  })
+
+  it('closes the history on Escape instead of clearing behind it', async () => {
+    const it = calculator(answering('3'))
+    await it.press('1', 'add', '2', 'equals')
+    await it.press('history')
+
+    await it.type('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'history' })).toBeNull()
+    // aria-hidden takes the panel out of the role query above; closed also has to mean
+    // inert, which is a separate claim aria-hidden does not make, so it is read off the
+    // DOM node directly rather than through a role query that would never find it.
+    const closed = document.querySelector('[role="dialog"][aria-label="history"]')
+    expect(closed).not.toBeNull()
+    expect(closed).toHaveAttribute('inert')
+    expect(it.display()).toBe('3')
+
+    await it.type('{Escape}')
+    expect(it.display()).toBe('0')
+  })
+
+  it('leaves the keypad alone while the history is open', async () => {
+    const it = calculator(answering('3'))
+    await it.press('1', 'add', '2', 'equals')
+    await it.press('history')
+
+    await it.type('7')
+    await it.press('close history')
+    expect(it.display()).toBe('3')
+  })
 })
