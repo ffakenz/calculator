@@ -20,8 +20,9 @@ export const Display = ({ session, decimals, exact, onToggleExact }: Props) => {
   return (
     <div className="flex flex-col items-end gap-1 px-2 pt-4 pb-5">
       {/* Tall enough for the pill at its largest, so the first result does not push the
-          keypad down. */}
-      <div aria-label="previous" className="flex h-8 w-full items-center justify-end">
+          keypad down. Left-padded clear of the clock button Calculator.tsx positions over
+          this corner, so a long pill can grow toward it without ever reaching it. */}
+      <div aria-label="previous" className="flex h-8 w-full items-center justify-end pl-10">
         {session.last.some && (
           <span className="max-w-full truncate rounded-full bg-neutral-800 px-3 py-1 text-sm text-neutral-400 tabular-nums sm:text-base">
             {previousOf(session.last.value, decimals)}
