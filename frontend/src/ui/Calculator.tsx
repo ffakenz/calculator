@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useState } from 'react'
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react'
 
 import { applyOutcome, initial, NOTHING, reduce, type Step } from '../domain/session'
 import { afterKey, afterOutcome, empty, type History as Tape } from '../domain/history'
@@ -52,6 +52,21 @@ export const Calculator = ({ calculate, decimals }: Props) => {
   })
   const [exact, setExact] = useState(false)
   const [showing, setShowing] = useState(false)
+  const sectionRef = useRef<HTMLElement>(null)
+  const clockRef = useRef<HTMLButtonElement>(null)
+  const opened = useRef(false)
+
+  // Opening the panel hands focus to its close button; closing it hands focus back to
+  // the clock. `opened` keeps the second half from firing on mount, before anything has
+  // opened and there is no focus to hand back.
+  useEffect(() => {
+    if (showing) {
+      opened.current = true
+      sectionRef.current?.querySelector<HTMLButtonElement>('[aria-label="close history"]')?.focus()
+    } else if (opened.current) {
+      clockRef.current?.focus()
+    }
+  }, [showing])
 
   // The fold describes the calculation; running it is the one effect in the app.
   useEffect(() => {
@@ -85,26 +100,30 @@ export const Calculator = ({ calculate, decimals }: Props) => {
 
   return (
     <section
+      ref={sectionRef}
       aria-label="calculator"
       className="relative w-full max-w-sm rounded-4xl bg-neutral-900 p-3 shadow-2xl shadow-black/50 ring-1 ring-white/10 sm:p-4"
     >
-      <div className="flex items-center px-2 pt-1">
-        <button
-          type="button"
-          aria-label="history"
-          onClick={() => setShowing((open) => !open)}
-          className="cursor-pointer rounded-full p-1.5 text-lg text-neutral-400 hover:bg-neutral-800 hover:text-white"
-        >
-          <span aria-hidden>&#128337;</span>
-        </button>
+      <div inert={showing}>
+        <div className="flex items-center px-2 pt-1">
+          <button
+            ref={clockRef}
+            type="button"
+            aria-label="history"
+            onClick={() => setShowing((open) => !open)}
+            className="cursor-pointer rounded-full p-1.5 text-lg text-neutral-400 hover:bg-neutral-800 hover:text-white"
+          >
+            <span aria-hidden>&#128337;</span>
+          </button>
+        </div>
+        <Display
+          session={session}
+          decimals={decimals}
+          exact={exact}
+          onToggleExact={() => setExact((shown) => !shown)}
+        />
+        <Keypad onPress={press} disabled={session.status.status === 'awaiting'} />
       </div>
-      <Display
-        session={session}
-        decimals={decimals}
-        exact={exact}
-        onToggleExact={() => setExact((shown) => !shown)}
-      />
-      <Keypad onPress={press} disabled={session.status.status === 'awaiting'} />
       <History
         history={history}
         decimals={decimals}

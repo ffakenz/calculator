@@ -273,4 +273,13 @@ describe('the calculator display', () => {
     expect(tape.textContent).toContain('1 ÷ 0')
     expect(tape.textContent).toMatch(/division by zero/i)
   })
+
+  it('moves focus into the panel on open, and back to the clock on close', async () => {
+    const it = calculator()
+    await it.press('history')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'close history' }))
+
+    await it.press('close history')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'history' }))
+  })
 })
