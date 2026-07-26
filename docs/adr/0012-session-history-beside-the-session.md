@@ -29,7 +29,7 @@ much worse proof of what AC and delete are supposed to guarantee.
   on the user's behalf for `%` and `±`. This is the same predicate `Session.last`
   already reads for the display pill (ADR 11), so the pill and the tape can never
   disagree about what counts as a calculation.
-- A clear appends a **mark** rather than truncating the tape — a dotted separator
+- A clear appends a **mark** rather than truncating the tape — a dashed separator
   between what came before and what comes after. `record` refuses to let a mark lead
   the tape or follow another mark, so the tape never opens with one and marks never
   run back to back.
