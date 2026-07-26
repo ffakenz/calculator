@@ -243,16 +243,21 @@ describe('the calculator display', () => {
     expect(it.display()).toBe('5')
   })
 
-  it('keeps a tape of what was composed, and survives a clear', async () => {
+  it('keeps a tape of what was composed, oldest first, and survives a clear', async () => {
     const it = calculator(answering('3'))
     await it.press('1', 'add', '2', 'equals')
     await it.press('clear')
+    await it.press('9', 'multiply', '4', 'equals')
 
     await it.press('history')
     const tape = screen.getByRole('dialog', { name: 'history' })
-    expect(tape.textContent).toContain('1 + 2')
-    expect(tape.textContent).toContain('3')
+    const content = tape.textContent ?? ''
+    expect(content).toContain('1 + 2')
+    expect(content).toContain('9 × 4')
     expect(screen.getByLabelText('cleared')).toBeInTheDocument()
+    // Oldest first: the calculation composed before the clear has to render before
+    // the one composed after it, not just appear somewhere in the panel.
+    expect(content.indexOf('1 + 2')).toBeLessThan(content.indexOf('9 × 4'))
   })
 
   it('leaves the percent it issues on the user’s behalf off the tape', async () => {
