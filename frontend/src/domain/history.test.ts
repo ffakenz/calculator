@@ -11,6 +11,18 @@ const CALCULATION = { kind: 'binary', operator: 'add', left: '1', right: '2' } a
 const MARK: Entry = { entry: 'mark' }
 const CALC: Entry = { entry: 'calculation', calculation: CALCULATION, result: '3' }
 
+const leadsWithMark = (history: History): boolean => {
+  const first = history[0]
+  return first !== undefined && first.entry === 'mark'
+}
+
+const hasAdjacentMarks = (history: History): boolean =>
+  history.some((entry, index) => {
+    if (entry.entry !== 'mark') return false
+    const previous = history[index - 1]
+    return previous !== undefined && previous.entry === 'mark'
+  })
+
 const digits = fc.constantFrom(...DIGITS)
 const operators = fc.constantFrom<Operator[]>('add', 'subtract', 'multiply', 'divide')
 
@@ -74,12 +86,21 @@ const driven = (given: readonly Outcome[]) => {
 
 describe('the history as a tape beside the session', () => {
   it('never leads with a mark', () => {
-    expect(record(empty, MARK)).toEqual(empty)
+    fc.assert(
+      fc.property(fc.array(fc.constantFrom(CALC, MARK), { maxLength: 20 }), (entries) => {
+        const built = entries.reduce(record, empty)
+        expect(leadsWithMark(built)).toBe(false)
+      }),
+    )
   })
 
   it('collapses consecutive marks', () => {
-    const once = record(record(empty, CALC), MARK)
-    expect(record(once, MARK)).toEqual(once)
+    fc.assert(
+      fc.property(fc.array(fc.constantFrom(CALC, MARK), { maxLength: 20 }), (entries) => {
+        const built = entries.reduce(record, empty)
+        expect(hasAdjacentMarks(built)).toBe(false)
+      }),
+    )
   })
 
   it('always appends a calculation', () => {
