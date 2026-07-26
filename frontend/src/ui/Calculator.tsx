@@ -110,7 +110,7 @@ export const Calculator = ({ calculate, decimals }: Props) => {
     <section
       ref={sectionRef}
       aria-label="calculator"
-      className="relative w-full max-w-sm rounded-4xl bg-neutral-900 p-3 shadow-2xl shadow-black/50 ring-1 ring-white/10 sm:p-4"
+      className="relative w-full max-w-sm overflow-hidden rounded-4xl bg-neutral-900 p-3 shadow-2xl shadow-black/50 ring-1 ring-white/10 sm:p-4"
     >
       <div inert={showing}>
         <button

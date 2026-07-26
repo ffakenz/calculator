@@ -20,14 +20,19 @@ export const History = ({ history, decimals, open, onClose }: Props) => {
     tape.scrollTop = tape.scrollHeight
   }, [open, history])
 
-  if (!open) return null
-
+  // Stays mounted while closed so the slide has something to animate on the way out.
+  // inert removes it from tab order and pointer reach in a real browser; aria-hidden
+  // removes it from the accessibility tree — and from this suite's role queries, which
+  // skip aria-hidden subtrees but not inert ones. Both are load-bearing; neither alone
+  // hides it from both audiences.
   return (
     <div
       role="dialog"
       aria-label="history"
       aria-modal="true"
-      className="absolute inset-0 z-10 flex flex-col rounded-4xl bg-neutral-950/95 p-4 backdrop-blur"
+      inert={!open}
+      aria-hidden={!open}
+      className={`absolute inset-0 z-10 flex flex-col rounded-4xl bg-neutral-950/95 p-4 backdrop-blur transition-[translate,opacity] duration-[250ms] motion-reduce:transition-none ${open ? 'translate-x-0 opacity-100 ease-out' : '-translate-x-full opacity-0 ease-in'}`}
     >
       <div className="flex items-center justify-between pb-3">
         <h2 className="text-base font-semibold text-white">History</h2>
