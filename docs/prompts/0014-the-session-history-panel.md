@@ -12,13 +12,14 @@ in once, mid-plan, to rule on a defect the plan had not noticed in itself.
 
 **Outcome:** a clock button in the calculator's top-left opens a `role="dialog"` panel over
 the keypad — oldest entry first, each one the expression above its result or its error, a
-dotted `cleared` rule wherever AC or a delete unwound something. The tape is
+dashed `cleared` rule wherever AC or a delete unwound something. The tape is
 `src/domain/history.ts`, a second pure fold stepped beside `session` in `Calculator`'s
 reducer rather than held inside it, so `Session`'s two proofs — that AC and enough deletes
 return it to `initial` — stay exactly as strong as they were before it existed. Recorded as
-[ADR 12](../adr/0012-session-history-beside-the-session.md). Six commits: the module and its
-laws, folding it into the reducer, the panel, a focus trap the plan never asked for, gating
-the keyboard behind it, and proving the tape against the real service. `make ci` green
+[ADR 12](../adr/0012-session-history-beside-the-session.md). Seven commits: the module and
+its laws — two, the second closing a gap a review found — folding it into the reducer, the
+panel, a focus trap the plan never asked for, gating the keyboard behind it, and proving the
+tape against the real service. `make ci` green
 throughout, ending at 6 files, 54 tests in the fast suite, up from the 39 this branch was
 cut from; `make frontend-integration` green at 9, up from 8.
 
@@ -85,7 +86,7 @@ state object carries it regardless of what the component names.
 ### 3. What jsdom cannot see
 
 Task 3 rendered the panel — a `role="dialog"` over the keypad, `aria-modal="true"`, scrolled
-to the newest entry, a dotted `cleared` rule for every mark. Its own gate passed clean, and
+to the newest entry, a dashed `cleared` rule for every mark. Its own gate passed clean, and
 the implementer drove the real app with Playwright beyond what the gate asked for, which is
 how two things no jsdom test would ever have caught turned up. One was already the next
 task's job: the window keydown listener was not gated on the panel being open at all, so any
@@ -123,7 +124,7 @@ close the panel and never touch the session underneath.
 
 Task 5 added one integration case against the real service: `12 + 8 =` settles to `20`, a
 clear, then `3 × 4 =` settles to `12`, and the panel opened afterward reads back `12 + 8`
-above `3 × 4` with the dotted `cleared` rule between them — the request/settle discipline
+above `3 × 4` with the dashed `cleared` rule between them — the request/settle discipline
 traced key by key to confirm nothing presses while a request is in flight. Task 6 wrote
 [ADR 12](../adr/0012-session-history-beside-the-session.md): history stays a second module
 beside `session` rather than a field inside it, because `Session` already carries two
