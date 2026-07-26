@@ -39,11 +39,14 @@ is the contract.
   backend's. `src/domain` is the calculator itself — pure, total, importing neither
   React nor `fetch`: `key` (the keypad alphabet), `entry` (the literal being typed),
   `rational` (parse the operand grammar, render decimals), `session`
-  (`reduce(session, key) → { session, command }` plus `applyOutcome`), `outcome`.
-  `src/api` holds the generated `schema.d.ts` and the port that is the only thing on
-  the wire. `src/ui` renders the fold and dispatches keys; `App`/`main` compose.
-  Local UI state only — no shared store in v1 (ADR 11). `integration/` drives the real
-  components against the running service, proving the pair computes and renders end to
+  (`reduce(session, key) → { session, command }` plus `applyOutcome`), `history`
+  (the tape beside the session — what was composed, and where it was cleared),
+  `outcome`. `src/api` holds the generated `schema.d.ts` and the port that is the only
+  thing on the wire. `src/ui` renders the fold and dispatches keys; `App`/`main`
+  compose. Local UI state only — no shared store in v1 (ADR 11); the session history
+  is a second pure fold beside the session rather than a store (ADR 12). `integration/`
+  drives the real components against the running service, proving the pair computes
+  and renders end to
   end; it is the only test code outside `src`, and there are no shared test doubles.
 - `backend/` — Go microservice, **hexagonal**, dependencies pointing inward
   (ADR 0008), one package per layer under `internal/`: **Handling**
@@ -245,7 +248,12 @@ since the approved set is an ADR-level decision.
   operand rather than dropping it, delete unwinds to the beginning, a stale answer is
   ignored, and a chain of keys folds left to right — the last driven by a trivial integer
   `+ − ×` oracle, since the same arithmetic sits on both sides and cancels, leaving the
-  *carrying* under test. `entry` states the typing buffer's laws; `rational` the operand
+  *carrying* under test. `history` states the tape's laws: it only ever grows and never
+  rewrites what is on it, a clear appends a mark rather than dropping entries, a mark never
+  leads the tape, consecutive marks collapse, every calculation the user composed is
+  recorded exactly once while the `%` and `±` calls the calculator issues on their behalf
+  are not, and a failure is recorded as a failure beside the calculation that caused it.
+  `entry` states the typing buffer's laws; `rational` the operand
   grammar and exact-truncation rendering (ADR 6). **A claim belongs in `src/domain` unless
   it needs a number the frontend cannot produce.**
 - **The contract binding is the generated types and the backend, not a frontend runtime
