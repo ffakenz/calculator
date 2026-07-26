@@ -71,14 +71,14 @@ const line = (entry: Entry, decimals: number) => {
     case 'calculation':
       return (
         <div className="rounded-lg px-2 py-1.5 text-right">
-          <p className="text-xs text-neutral-500 tabular-nums">{expression(entry, decimals)}</p>
-          <p className="text-lg text-white tabular-nums">{render(entry.result, decimals)}</p>
+          <p className="max-w-full truncate text-xs text-neutral-500 tabular-nums">{expression(entry, decimals)}</p>
+          <p className="max-w-full truncate text-lg text-white tabular-nums">{render(entry.result, decimals)}</p>
         </div>
       )
     case 'failure':
       return (
         <div className="rounded-lg px-2 py-1.5 text-right">
-          <p className="text-xs text-neutral-500 tabular-nums">{expression(entry, decimals)}</p>
+          <p className="max-w-full truncate text-xs text-neutral-500 tabular-nums">{expression(entry, decimals)}</p>
           <p className="text-sm text-amber-400">{entry.error.message}</p>
         </div>
       )
