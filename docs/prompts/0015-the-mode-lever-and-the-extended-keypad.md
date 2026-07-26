@@ -17,9 +17,10 @@ radiogroup; extended adds one column to the keypad — `x²`, `x³`, `√`, `xʸ
 `power` call against a constant exponent, and scientific is drawn but not yet selectable.
 The backend grew a fifth binary operator that is exact or refused, recorded as
 [ADR 14](../adr/0014-exponentiation-in-the-rational-domain.md), and the modes themselves as
-[ADR 13](../adr/0013-calculator-modes-as-a-nested-alphabet.md). Seven commits. `make ci`
-green throughout, ending at 7 files, 76 tests in the fast suite, up from the 54 this branch
-was cut from; `make frontend-integration` green at 14, up from 9.
+[ADR 13](../adr/0013-calculator-modes-as-a-nested-alphabet.md). Eleven commits — eight to
+build it and three to repair what review found (§9). `make ci` green throughout, ending at
+7 files, 77 tests in the fast suite, up from the 54 this branch was cut from;
+`make frontend-integration` green at 14, up from 9.
 
 ---
 
@@ -141,12 +142,52 @@ reads `9 ^ 0.5`, because the tape renders every operand as the decimal the displ
 exponent behind the `√` key is visible to the user at all, and that it reads as arithmetic
 rather than as an implementation detail.
 
+### 9. What the review found that everything above had missed
+
+The branch was green, measured, fuzzed and documented before it was reviewed, and the
+review still found three real defects. Two of them are worth keeping as a record of what
+"green" is worth.
+
+The first was a **blocker**, and it lived in the gap between two correct-looking things.
+`Awaiting` is `Reason & { calculation }`, and the `hold` reason carries a *second*
+operator — the one waiting to become pending when the answer lands. `expressible` read
+`awaiting.calculation.operator` and never `awaiting.operator`. So `2 + 5 xʸ`, with the
+`add` still in flight, looked to the lever like a session holding nothing but `add`: the
+switch to basic went through **without asking**, and the answer then installed `power` as
+the pending operator on a keypad that draws no power key. The window is real, because the
+keypad is disabled while a request is in flight but the mode lever is not. This broke the
+one claim ADR 13 calls load-bearing, in the exact place the design was supposed to be
+strongest.
+
+Worse, `mode.test.ts` had a test *about* this and could not see it, because that test
+re-derived the three clauses of `live()` inline in its own expectation — asserting the
+implementation against itself, which is the case `CLAUDE.md` rules out in as many words.
+It has been replaced by a property that models what actually happens: build work with the
+whole alphabet, pull the lever down part-way through, land any answer that was in flight,
+and assert that nothing the narrower mode refuses ever reaches the wire. That property
+fails against the old code, which is the only reason to believe it.
+
+The second was the size guard dividing where it should have short-circuited:
+`maxResultBits / bits` floors to zero once an operand is longer than the bound, so `x^1`
+was **refused** for a large operand that `multiply` accepts — the answer being, exactly,
+the operand the boundary had already read. The guard's own comment says an answer may be
+about as large as a question; it was refusing an answer that *was* the question.
+
+The third was smaller and entirely mine: the confirmation the lever raises was cleared by
+Escape but not by the panel's × button, so it could outlive the session it was asked
+about and later offer to clear work it had nothing to do with.
+
+The review also confirmed, with a proof rather than a sample, that the Newton root lands
+exactly on the floor and that checking `guess ± 1` would be redundant — and separately
+that no `big.Rat` reference escapes into a caller's value. Those were the two things this
+record would otherwise have been quietly wrong about.
+
 ## Verified
 
 `make ci` green at every commit: `go build`, `gofmt`, `go vet`, the test-only dependency
 check, and `go test -count=1` for the backend; the generated client checked against the
 contract, `tsc --noEmit`, the test-only dependency check, and Vitest for the frontend. The
-fast suite went from 6 files / 54 tests to **7 files / 76 tests**; `make frontend-integration`
+fast suite went from 6 files / 54 tests to **7 files / 77 tests**; `make frontend-integration`
 from **9 to 14**, all against the stack `compose.yml` serves. `FuzzHandler` ran 2.4M
 executions over 90s with no crash, seeded with the exponents the size guard exists to refuse;
 the worst measured evaluation — a 60000-digit operand under a fractional exponent — is 10ms,
