@@ -51,10 +51,19 @@ result-or-error by invoking the evaluator. Pure orchestration — no I/O, no HTT
 - **Fold (default) evaluator** — a total function over the operation; the binary variant
   is the depth-1 case of the expression tree it will one day fold. It guards `÷0`,
   returning `DIVISION_BY_ZERO` rather than failing (ADRs 2, 4).
-- **Errors** — typed failures with stable codes, `DIVISION_BY_ZERO` and
-  `MALFORMED_INPUT` (ADR 4).
+- **`power`** — a fifth binary operator, exact or not at all (ADR 14). `x^(p/q)` takes
+  the `q`-th root first and answers only when the numerator and denominator are both
+  perfect `q`-th powers, so `9^(1/2)` is `3` while `2^(1/2)` is a typed failure rather
+  than an approximation. `big.Rat` has no `Sqrt` and `big.Int` no `Root`, so the whole
+  root is Newton's method over `big.Int`, proven by the property that a returned root
+  raised back reproduces its input. A size guard bounds the answer before anything is
+  multiplied — eleven bytes of exponent would otherwise ask for a numerator no memory
+  answers.
+- **Errors** — typed failures with stable codes: `DIVISION_BY_ZERO`,
+  `UNREPRESENTABLE_RESULT` and `MALFORMED_INPUT` (ADRs 4, 14).
 - *Invariants:* total and pure — same input, same output, no effects; no NaN, infinity,
-  or overflow can arise over the rationals (ADR 3).
+  or overflow can arise over the rationals (ADR 3). A value that escapes them is refused,
+  never approximated.
 
 ### Repository — outbound port (reserved)
 No adapter *and no code* in v1: the basic calculator is stateless, so nothing is

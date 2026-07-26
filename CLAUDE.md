@@ -41,10 +41,13 @@ is the contract.
   `rational` (parse the operand grammar, render decimals), `session`
   (`reduce(session, key) → { session, command }` plus `applyOutcome`), `history`
   (the tape beside the session — what was composed, and where it was cleared),
+  `mode` (which keys a mode offers and whether a session survives a switch),
   `outcome`. `src/api` holds the generated `schema.d.ts` and the port that is the only
   thing on the wire. `src/ui` renders the fold and dispatches keys; `App`/`main`
   compose. Local UI state only — no shared store in v1 (ADR 11); the session history
-  is a second pure fold beside the session rather than a store (ADR 12). `integration/`
+  is a second pure fold beside the session rather than a store (ADR 12), and the mode is
+  a lens over the alphabet held beside both rather than inside `Session` (ADR 13).
+  `integration/`
   drives the real components against the running service, proving the pair computes
   and renders end to
   end; it is the only test code outside `src`, and there are no shared test doubles.
@@ -72,13 +75,20 @@ v1 ships exactly one shape of calculation; the rest is **structurally deferred**
 not merely "optional" (ADR 0002, 0003).
 
 ### Operations
-- **v1:** `add`, `subtract`, `multiply`, `divide` — a single `binary` operation,
-  a tagged union discriminated by `kind`. A third operand or nesting is
-  *unrepresentable*, not runtime-rejected.
-- **Deferred by design:** negate, percentage, integer powers (a future `unary`
-  variant); scientific ops incl. square root and fractional powers (a future
-  `expression` variant plus a scientific number type). Do not add these without
-  an ADR.
+- **Shipped:** `add`, `subtract`, `multiply`, `divide`, `power` — a single `binary`
+  operation, a tagged union discriminated by `kind`. A third operand or nesting is
+  *unrepresentable*, not runtime-rejected. `power` is binary because `x²`, `√x` and
+  `1/x` are `x^2`, `x^(1/2)` and `x^-1` (ADR 0014); it is **exact or refused**, so
+  `9^(1/2)` is `3` and `2^(1/2)` is `UNREPRESENTABLE_RESULT`, never an approximation.
+  Which of these a keypad offers is the **mode's** business (ADR 0013), never the fold's.
+- **Deferred by design:** negate and percentage as first-class operations (a future
+  `unary` variant — note ADR 0010 deliberately made them chained binary calls instead,
+  so promoting them is a supersede, not an extension); parentheses and whole expressions
+  over a tokenizer, parser and AST (a future `expression` variant, and the `scientific`
+  mode the lever already names); a **scientific number type** for values with no exact
+  rational form, which is what would make `√2` answer rather than fail. `ʸ√x` is
+  deferred with them: it needs `power(x, 1/y)`, and spelling `1/y` is either arithmetic
+  in the frontend or a second operator. Do not add these without an ADR.
 
 ### Frontend (React + TypeScript)
 - A physical calculator's keypad, responsive with basic mobile support. Keys fold
@@ -96,9 +106,17 @@ not merely "optional" (ADR 0002, 0003).
   deleting past that unwinds the operator and then the operand under it. The first
   operator takes whatever is showing as its left operand, so a leading minus makes a
   number negative by the ordinary meaning of `0 − n`. The keyboard is a second keypad:
-  digits, `+ - * /`, `=`/Enter, `c`/Escape for AC, Backspace, `%`, `n` — Escape instead
-  closes the history panel when it is open, and while it is, no key reaches the
-  calculator underneath.
+  digits, `+ - * /`, `=`/Enter, `c`/Escape for AC, Backspace, `%`, `n`, and in extended
+  mode `^` and `r` — Escape instead closes whichever panel is open, and while one is, no
+  key reaches the calculator underneath. The mode gates the keyboard exactly as it gates
+  the pad: a keystroke the mode draws no button for is left to the browser.
+- A lever below the clock selects the mode (ADR 0013): **basic**, **extended** (one more
+  column — `x²`, `x³`, `√`, `xʸ`, `1/x`), and **scientific**, which is named and not yet
+  selectable. The alphabets nest, so widening always keeps the session; narrowing keeps
+  it only when every operator the session could still act on survives, and otherwise the
+  lever asks — cancel, or clear and switch. Confirming dispatches the ordinary `clear`
+  key, so the tape marks it exactly as AC would. Mode lives outside `Session`; `reduce`
+  never sees one.
 - Renders the exact result to at most `VITE_DISPLAY_DECIMALS` places (default 12),
   truncated toward zero rather than rounded, trailing zeros trimmed, appending `…`
   when nonzero digits continue; the exact fraction is one tap away — live once a
@@ -114,7 +132,9 @@ Load-bearing; hold these everywhere (ADR 0003–0008).
 
 - **Numbers are exact rationals.** Domain `Number` is smart-constructed over
   `math/big.Rat`; **nothing above the boundary references `big.Rat`** — existence
-  proves validity. The domain is closed under `+ − × ÷` (guard ÷0).
+  proves validity. The domain is closed under `+ − × ÷` (guard ÷0) and under `power`
+  wherever the answer is rational; where it is not, the answer is a typed failure rather
+  than an approximation, so the closure is never quietly broken (ADR 0014).
 - **Strings on the wire, never JSON numbers** (a JSON number is float64 and loses
   exactness). Results are **exact rationals in lowest terms** (`^-?\d+(/[1-9]\d*)?$` —
   e.g. `"1/3"`, `"5"`, `"-7/2"`); operands accept that spelling *and* the decimal a
@@ -136,11 +156,15 @@ Load-bearing; hold these everywhere (ADR 0003–0008).
   direct `go` commands need it.
 - **Result-or-error union, fixed shape, variable status:** `{ ok: true, result }`
   | `{ ok: false, error: { code, message } }`.
-- **Exactly two error codes** (ADR 0004), string-only, the set grows but never
+- **Three error codes** (ADR 0004, 0014), string-only, the set grows but never
   churns: `MALFORMED_INPUT` (boundary — bad number or unknown operator) → **400**;
-  `DIVISION_BY_ZERO` (domain) → **200**, carried inside the union. The **code is
-  the contract**, the message is for humans. Domain failures must not inflate the
-  4xx rate — they are a metric keyed by code.
+  `DIVISION_BY_ZERO` and `UNREPRESENTABLE_RESULT` (domain) → **200**, carried inside
+  the union. `UNREPRESENTABLE_RESULT` covers both an exact result with no rational form
+  and one too large to represent — no caller can act differently on them, so they share
+  a code and part on the message. The **code is the contract**, the message is for
+  humans. Domain failures must not inflate the 4xx rate — they are a metric keyed by
+  code. A code with no case in `mapping/render.go` falls through to **500** on purpose:
+  an unreported code is this service's fault, not the caller's.
 - **OpenAPI is the source of truth** (ADR 0007). `docs/api-spec.yml` (3.1) defines
   the contract; the TS client is **generated** (`openapi-typescript` +
   `openapi-fetch`), a build artifact — reviewed, regenerated, **never hand-edited**.
@@ -238,10 +262,13 @@ since the approved set is an ADR-level decision.
 - **Properties** use the standard library's `testing/quick` (Go's QuickCheck) with
   hand-written generators, plus fuzz targets for totality. They live beside the
   pure core in `backend/internal/domain`: the field laws (commutativity,
-  associativity, identities, distributivity, `(a÷b)×b = a`), the operand grammar,
-  *every result is a valid operand* (ADR 0010), canonical lowest-terms rendering, and
-  *evaluation is total and referentially transparent, and its only failure is
-  `DIVISION_BY_ZERO`*.
+  associativity, identities, distributivity, `(a÷b)×b = a`), the exponent laws
+  (`x^0 = 1`, `x^1 = x`, `x^(a+b) = x^a · x^b`, and in both directions that an exact root
+  raised back reproduces its input while a perfect power is always recognised as one —
+  the second is what a root that floored by a single unit would break), the operand
+  grammar, *every result is a valid operand* (ADR 0010), canonical lowest-terms
+  rendering, and *evaluation is total and referentially transparent, and its only
+  failures are the domain's two codes*.
 - **Frontend properties** use **`fast-check`** (ADR 0011) beside `src/domain`, and need no
   backend — the fold is pure, so `fast-check` generates the outcomes a service might give,
   which reaches further than a stand-in calculator would (a result no arithmetic over the
@@ -255,7 +282,11 @@ since the approved set is an ADR-level decision.
   *carrying* under test. `history` states the tape's laws: it only ever grows and never
   rewrites what is on it, a mark never leads the tape, consecutive marks collapse, and
   every calculation the user composed is recorded exactly once while the `%` and `±` calls
-  the calculator issues on their behalf are not.
+  the calculator issues on their behalf are not — a one-key power is the user's, so it is
+  taped. `mode` states the alphabets' nesting (ADR 13): no mode takes a key away from a
+  narrower one, widening never has to clear, `initial` is expressible everywhere so
+  clearing always makes a switch legal, and — the claim the lever rests on — a mode can
+  only ever put operators it admits on the wire.
   `entry` states the typing buffer's laws; `rational` the operand
   grammar and exact-truncation rendering (ADR 6). **A claim belongs in `src/domain` unless
   it needs a number the frontend cannot produce.**

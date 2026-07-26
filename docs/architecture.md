@@ -72,6 +72,8 @@ stays exact from the first keypress to the last. Detail in
 | Every result is a valid operand | [10](adr/0010-every-result-is-a-valid-operand.md) | api-spec.yml, backend architecture |
 | The calculator session as a pure key-fold | [11](adr/0011-the-calculator-session-as-a-pure-key-fold.md) | frontend architecture |
 | Session history beside the session | [12](adr/0012-session-history-beside-the-session.md) | frontend architecture |
+| Calculator modes as a nested alphabet | [13](adr/0013-calculator-modes-as-a-nested-alphabet.md) | frontend architecture |
+| Exponentiation in the rational domain | [14](adr/0014-exponentiation-in-the-rational-domain.md) | backend architecture, api-spec.yml |
 
 The result crosses as an exact rational (ADR 6); how many decimals to render is the
 frontend's decision, and the endpoint never rounds. Operands admit that same spelling,

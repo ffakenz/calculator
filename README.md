@@ -131,6 +131,17 @@ A clock icon opens a panel over the keypad holding a tape of every calculation t
 session has composed, oldest first, with a marked separator wherever AC or a delete
 cleared something ([ADR 12](docs/adr/0012-session-history-beside-the-session.md)).
 
+Below it, a lever selects the **mode**
+([ADR 13](docs/adr/0013-calculator-modes-as-a-nested-alphabet.md)). *Basic* is the pad
+above. *Extended* adds a column — `x²`, `x³`, `√`, `xʸ`, `1/x` — each one `power` call
+against the service ([ADR 14](docs/adr/0014-exponentiation-in-the-rational-domain.md)),
+so exactness survives: `√9` is `3`, and `√2` reports that no exact rational answers
+rather than returning a rounded one. *Scientific* — parentheses and whole expressions —
+is named on the lever and not yet selectable, the way ADR 2 named its variants before
+shipping them. The alphabets nest, so widening never disturbs what is on screen;
+narrowing asks first when the calculation showing needs a key the narrower pad has
+dropped.
+
 ## The API
 
 One endpoint, `POST /api/v1/calculations`. The request is an operation union
@@ -252,6 +263,8 @@ design narrative is [`docs/architecture.md`](docs/architecture.md).
 | [10 — Every result is a valid operand](docs/adr/0010-every-result-is-a-valid-operand.md) | A calculator chains, so the service must accept what it produces. Widening the operand grammar to exact rationals makes a chain of calls exact end to end. |
 | [11 — The calculator session as a pure key-fold](docs/adr/0011-the-calculator-session-as-a-pure-key-fold.md) | The interesting part of the frontend is a state machine. Keeping it pure and describing effects rather than performing them makes the whole UX provable without a browser. |
 | [12 — Session history beside the session](docs/adr/0012-session-history-beside-the-session.md) | A tape of what was calculated, folded beside the session rather than held inside it, so AC and delete keep exactly the proofs they had before it existed. |
+| [13 — Calculator modes as a nested alphabet](docs/adr/0013-calculator-modes-as-a-nested-alphabet.md) | Basic, extended and scientific as one union whose key sets nest, so widening a mode can never invalidate what is on screen and only narrowing has to ask. |
+| [14 — Exponentiation in the rational domain](docs/adr/0014-exponentiation-in-the-rational-domain.md) | `power` as a fifth binary operator rather than a new variant, exact or refused — which keeps ADR 3's line where it was drawn instead of crossing it for a square-root key. |
 
 ### Assumptions
 
