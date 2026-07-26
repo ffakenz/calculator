@@ -295,6 +295,12 @@ describe('the calculator display', () => {
 
     await it.type('{Escape}')
     expect(screen.queryByRole('dialog', { name: 'history' })).toBeNull()
+    // aria-hidden takes the panel out of the role query above; closed also has to mean
+    // inert, which is a separate claim aria-hidden does not make, so it is read off the
+    // DOM node directly rather than through a role query that would never find it.
+    const closed = document.querySelector('[role="dialog"][aria-label="history"]')
+    expect(closed).not.toBeNull()
+    expect(closed).toHaveAttribute('inert')
     expect(it.display()).toBe('3')
 
     await it.type('{Escape}')
