@@ -249,10 +249,9 @@ since the approved set is an ADR-level decision.
   ignored, and a chain of keys folds left to right — the last driven by a trivial integer
   `+ − ×` oracle, since the same arithmetic sits on both sides and cancels, leaving the
   *carrying* under test. `history` states the tape's laws: it only ever grows and never
-  rewrites what is on it, a clear appends a mark rather than dropping entries, a mark never
-  leads the tape, consecutive marks collapse, every calculation the user composed is
-  recorded exactly once while the `%` and `±` calls the calculator issues on their behalf
-  are not, and a failure is recorded as a failure beside the calculation that caused it.
+  rewrites what is on it, a mark never leads the tape, consecutive marks collapse, and
+  every calculation the user composed is recorded exactly once while the `%` and `±` calls
+  the calculator issues on their behalf are not.
   `entry` states the typing buffer's laws; `rational` the operand
   grammar and exact-truncation rendering (ADR 6). **A claim belongs in `src/domain` unless
   it needs a number the frontend cannot produce.**
