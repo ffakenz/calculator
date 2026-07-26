@@ -67,16 +67,26 @@ export const admitsKey = (mode: Mode, key: Key): boolean =>
   sends(key).every((operator) => admits(mode, operator))
 
 /**
- * Whether switching to `mode` can keep the session as it stands: every operator the
- * session could still act on has to be one this mode offers. Those are the pending
- * operation, the repeat equals would replay, and a calculation in flight.
+ * Scientific needs parentheses and whole expressions over a parser that does not exist
+ * yet, so the lever's travel stops before it. The union carries all three so the keypad
+ * and this predicate are total, and so the parser has a seam to land in (ADR 13).
+ */
+export const arrived = (mode: Mode): boolean => mode !== 'scientific'
+
+/**
+ * The operators standing in the way of a switch to `mode` — empty exactly when the
+ * session can be kept. Those it looks at are the ones the session could still act on:
+ * the pending operation, the repeat equals would replay, and a calculation in flight.
  *
  * `last` is deliberately not among them. The pill is a spent record — nothing can act
  * on it — and a mode change clears neither it nor the tape, both of which keep
  * calculations the narrower keypad could not compose again (ADR 13).
  */
+export const blocking = (mode: Mode, session: Session): readonly Operator[] =>
+  live(session).filter((operator) => !admits(mode, operator))
+
 export const expressible = (mode: Mode, session: Session): boolean =>
-  live(session).every((operator) => admits(mode, operator))
+  blocking(mode, session).length === 0
 
 const live = (session: Session): readonly Operator[] => [
   ...(session.pending.some ? [session.pending.value.operator] : []),

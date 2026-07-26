@@ -43,6 +43,12 @@ const PAIRED: readonly (readonly [label: string, stroke: string])[] = [
   ['clear', '{Escape}'],
 ]
 
+/** The same pairing for the keys only the extended pad draws. */
+const PAIRED_EXTENDED: readonly (readonly [label: string, stroke: string])[] = [
+  ['power', '^'],
+  ['square root', 'r'],
+]
+
 const calculator = (port: Port = answering('42')) => {
   const user = userEvent.setup()
   render(<Calculator calculate={port} decimals={12} />)
@@ -53,9 +59,19 @@ const calculator = (port: Port = answering('42')) => {
     type: async (...keystrokes: readonly string[]) => {
       for (const keystroke of keystrokes) await user.keyboard(keystroke)
     },
+    choose: async (mode: string) => {
+      await user.click(screen.getByRole('button', { name: 'mode' }))
+      await user.click(screen.getByRole('radio', { name: mode }))
+    },
     display: () => screen.getByLabelText('display').textContent,
     previous: () => screen.getByLabelText('previous').textContent,
   }
+}
+
+/** Switched into extended and back out of the panel, ready to use the wider pad. */
+const extended = async (pad: ReturnType<typeof calculator>) => {
+  await pad.choose('extended')
+  await pad.press('close mode')
 }
 
 /** One calculator, driven to a standstill, so two ways of driving it can be compared. */
@@ -231,6 +247,21 @@ describe('the calculator display', () => {
     }
   })
 
+  it('understands every keystroke the extended keypad draws a button for', async () => {
+    for (const [label, stroke] of PAIRED_EXTENDED) {
+      const clicked = await drive(async (pad) => {
+        await extended(pad)
+        await pad.press('5', label)
+      })
+      const typed = await drive(async (pad) => {
+        await extended(pad)
+        await pad.press('5')
+        await pad.type(stroke)
+      })
+      expect(typed, `${stroke} should reach the ${label} key`).toBe(clicked)
+    }
+  })
+
   it('leaves keystrokes that are not its own to the browser', async () => {
     const it = calculator()
     await it.press('5')
@@ -315,5 +346,138 @@ describe('the calculator display', () => {
     await it.type('7')
     await it.press('close history')
     expect(it.display()).toBe('3')
+  })
+})
+
+describe('the mode lever', () => {
+  it('draws the extended keys only once it is pulled to extended', async () => {
+    const it = calculator()
+    expect(screen.queryByRole('button', { name: 'square root' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'power' })).toBeNull()
+
+    await extended(it)
+    expect(screen.getByRole('button', { name: 'square root' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'power' })).toBeInTheDocument()
+    // The basic pad keeps every key it had, in the same place.
+    expect(screen.getByRole('button', { name: 'divide' })).toBeInTheDocument()
+  })
+
+  it('sends a one-key power as a single call and shows its answer', async () => {
+    const sent: string[] = []
+    const port: Port = (calculation) => {
+      sent.push(`${calculation.left} ${calculation.operator} ${calculation.right}`)
+      return Promise.resolve({ ok: true, result: '3' })
+    }
+    const it = calculator(port)
+    await extended(it)
+    await it.press('9', 'square root')
+
+    expect(sent).toEqual(['9 power 1/2'])
+    expect(it.display()).toBe('3')
+  })
+
+  it('leaves a pending operation standing while a one-key power resolves', async () => {
+    const it = calculator(answering('3'))
+    await extended(it)
+    await it.press('5', 'add', '9', 'square root')
+
+    expect(it.display()).toBe('5 + 3')
+  })
+
+  it('keeps the session when the alphabet widens', async () => {
+    const it = calculator(answering('7'))
+    await it.press('1', 'add')
+    expect(it.display()).toBe('1 +')
+
+    await extended(it)
+    expect(it.display()).toBe('1 +')
+  })
+
+  it('leaves the extended keystrokes to the browser while basic is showing', async () => {
+    const it = calculator()
+    await it.press('5')
+
+    await it.type('^', 'r')
+    expect(it.display()).toBe('5')
+  })
+
+  it('does not let the lever reach scientific yet', async () => {
+    const it = calculator()
+    await it.choose('scientific')
+
+    expect(screen.getByRole('radio', { name: 'scientific' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('radio', { name: 'basic' })).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('asks before a narrowing that would cost the calculation on screen', async () => {
+    const it = calculator(answering('3'))
+    await extended(it)
+    await it.press('5', 'power')
+    expect(it.display()).toBe('5 ^')
+
+    await it.choose('basic')
+    // The lever asks rather than deciding, and names the key that is in the way.
+    expect(screen.getByRole('alert').textContent).toContain('^')
+
+    await it.press('Cancel')
+    await it.press('close mode')
+    expect(it.display()).toBe('5 ^')
+    // Cancelling springs the lever back: the extended pad is still the one showing.
+    expect(screen.getByRole('button', { name: 'square root' })).toBeInTheDocument()
+  })
+
+  it('clears through the ordinary clear key when the narrowing is confirmed', async () => {
+    const it = calculator(answering('3'))
+    await extended(it)
+    await it.press('1', 'add', '2', 'equals')
+    await it.press('5', 'power')
+
+    await it.choose('basic')
+    await it.press('Clear and switch')
+    await it.press('close mode')
+
+    expect(it.display()).toBe('0')
+    expect(screen.queryByRole('button', { name: 'square root' })).toBeNull()
+
+    // Clearing went through the clear key, so the tape marks it exactly as AC would.
+    await it.press('history')
+    expect(screen.getByLabelText('cleared')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'history' }).textContent).toContain('1 + 2')
+  })
+
+  it('never asks when nothing on screen needs the key being dropped', async () => {
+    const it = calculator(answering('3'))
+    await extended(it)
+    await it.press('1', 'add', '2', 'equals')
+
+    await it.choose('basic')
+    expect(screen.queryByRole('alert')).toBeNull()
+    await it.press('close mode')
+    expect(screen.queryByRole('button', { name: 'square root' })).toBeNull()
+  })
+
+  it('dismisses the question before the panel on Escape', async () => {
+    const it = calculator(answering('3'))
+    await extended(it)
+    await it.press('5', 'power')
+    await it.choose('basic')
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+
+    await it.type('{Escape}')
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(screen.getByRole('dialog', { name: 'mode' })).toBeInTheDocument()
+
+    await it.type('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'mode' })).toBeNull()
+    expect(it.display()).toBe('5 ^')
+  })
+
+  it('moves focus into the panel on open, and back to the lever on close', async () => {
+    const it = calculator()
+    await it.press('mode')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'close mode' }))
+
+    await it.press('close mode')
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'mode' }))
   })
 })
