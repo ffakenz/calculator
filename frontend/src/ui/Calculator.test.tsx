@@ -242,4 +242,35 @@ describe('the calculator display', () => {
     await it.type('q', 'A', '!', '{Tab}', '{ArrowLeft}')
     expect(it.display()).toBe('5')
   })
+
+  it('keeps a tape of what was composed, and survives a clear', async () => {
+    const it = calculator(answering('3'))
+    await it.press('1', 'add', '2', 'equals')
+    await it.press('clear')
+
+    await it.press('history')
+    const tape = screen.getByRole('dialog', { name: 'history' })
+    expect(tape.textContent).toContain('1 + 2')
+    expect(tape.textContent).toContain('3')
+    expect(screen.getByLabelText('cleared')).toBeInTheDocument()
+  })
+
+  it('leaves the percent it issues on the user’s behalf off the tape', async () => {
+    const it = calculator(answering('0.1'))
+    await it.press('2', '0', '0', 'multiply', '1', '0', 'percent')
+
+    await it.press('history')
+    const tape = screen.getByRole('dialog', { name: 'history' })
+    expect(tape.textContent).not.toContain('÷ 100')
+  })
+
+  it('shows a failure on the tape beside what caused it', async () => {
+    const it = calculator(failing({ code: 'DIVISION_BY_ZERO', message: 'division by zero' }))
+    await it.press('1', 'divide', '0', 'equals')
+
+    await it.press('history')
+    const tape = screen.getByRole('dialog', { name: 'history' })
+    expect(tape.textContent).toContain('1 ÷ 0')
+    expect(tape.textContent).toMatch(/division by zero/i)
+  })
 })

@@ -6,6 +6,7 @@ import type { Key } from '../domain/key'
 import type { Outcome } from '../domain/outcome'
 import type { Calculator as Port } from '../api/calculator'
 import { Display } from './Display'
+import { History } from './History'
 import { fromKeystroke } from './keyboard'
 import { Keypad } from './Keypad'
 
@@ -33,6 +34,8 @@ const step = (state: State, action: Action): State => {
   // A key the fold ignored has to leave the state alone entirely, command included.
   // The edge watches the command and abandons what it was running when it changes, so
   // letting an ignored key swap `evaluate` for `none` would drop the answer in flight.
+  // `history` is checked too: it only tracks `session` today because `afterKey` marks
+  // solely on a session transition, and that is `afterKey`'s implementation, not a promise.
   if (next.session === state.session && next.command.run === 'none' && history === state.history) {
     return state
   }
@@ -42,12 +45,13 @@ const step = (state: State, action: Action): State => {
 type Props = Readonly<{ calculate: Port; decimals: number }>
 
 export const Calculator = ({ calculate, decimals }: Props) => {
-  const [{ session, command }, dispatch] = useReducer(step, {
+  const [{ session, command, history }, dispatch] = useReducer(step, {
     session: initial,
     command: { run: 'none' },
     history: empty,
   })
   const [exact, setExact] = useState(false)
+  const [showing, setShowing] = useState(false)
 
   // The fold describes the calculation; running it is the one effect in the app.
   useEffect(() => {
@@ -82,8 +86,18 @@ export const Calculator = ({ calculate, decimals }: Props) => {
   return (
     <section
       aria-label="calculator"
-      className="w-full max-w-sm rounded-4xl bg-neutral-900 p-3 shadow-2xl shadow-black/50 ring-1 ring-white/10 sm:p-4"
+      className="relative w-full max-w-sm rounded-4xl bg-neutral-900 p-3 shadow-2xl shadow-black/50 ring-1 ring-white/10 sm:p-4"
     >
+      <div className="flex items-center px-2 pt-1">
+        <button
+          type="button"
+          aria-label="history"
+          onClick={() => setShowing((open) => !open)}
+          className="cursor-pointer rounded-full p-1.5 text-lg text-neutral-400 hover:bg-neutral-800 hover:text-white"
+        >
+          <span aria-hidden>&#128337;</span>
+        </button>
+      </div>
       <Display
         session={session}
         decimals={decimals}
@@ -91,6 +105,12 @@ export const Calculator = ({ calculate, decimals }: Props) => {
         onToggleExact={() => setExact((shown) => !shown)}
       />
       <Keypad onPress={press} disabled={session.status.status === 'awaiting'} />
+      <History
+        history={history}
+        decimals={decimals}
+        open={showing}
+        onClose={() => setShowing(false)}
+      />
     </section>
   )
 }
