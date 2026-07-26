@@ -282,4 +282,27 @@ describe('the calculator display', () => {
     await it.press('close history')
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'history' }))
   })
+
+  it('closes the history on Escape instead of clearing behind it', async () => {
+    const it = calculator(answering('3'))
+    await it.press('1', 'add', '2', 'equals')
+    await it.press('history')
+
+    await it.type('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'history' })).toBeNull()
+    expect(it.display()).toBe('3')
+
+    await it.type('{Escape}')
+    expect(it.display()).toBe('0')
+  })
+
+  it('leaves the keypad alone while the history is open', async () => {
+    const it = calculator(answering('3'))
+    await it.press('1', 'add', '2', 'equals')
+    await it.press('history')
+
+    await it.type('7')
+    await it.press('close history')
+    expect(it.display()).toBe('3')
+  })
 })

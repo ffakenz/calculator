@@ -87,8 +87,16 @@ export const Calculator = ({ calculate, decimals }: Props) => {
 
   // The keyboard is a second keypad, reaching the same alphabet. Anything it claims is
   // the calculator's, so the browser does not also act on it — Enter and `/` especially.
+  // The panel takes the keyboard while it is open: Escape dismisses it, and nothing else
+  // reaches the calculator underneath.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (showing) {
+        if (event.key !== 'Escape') return
+        event.preventDefault()
+        setShowing(false)
+        return
+      }
       const key = fromKeystroke(event)
       if (!key.some) return
       event.preventDefault()
@@ -96,7 +104,7 @@ export const Calculator = ({ calculate, decimals }: Props) => {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [press])
+  }, [press, showing])
 
   return (
     <section
