@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react'
+
 import type { Entry, History as Tape } from '../domain/history'
 import { parseRational, toDecimal } from '../domain/rational'
 import { OPERATOR_FACES } from './layout'
@@ -5,6 +7,17 @@ import { OPERATOR_FACES } from './layout'
 type Props = Readonly<{ history: Tape; decimals: number; open: boolean; onClose: () => void }>
 
 export const History = ({ history, decimals, open, onClose }: Props) => {
+  const tapeRef = useRef<HTMLOListElement>(null)
+
+  // Opening the panel — or the tape growing while it stays open — should show the
+  // newest entry, not strand the view wherever it last scrolled to.
+  useEffect(() => {
+    if (!open) return
+    const tape = tapeRef.current
+    if (tape === null) return
+    tape.scrollTop = tape.scrollHeight
+  }, [open, history])
+
   if (!open) return null
 
   return (
@@ -28,7 +41,7 @@ export const History = ({ history, decimals, open, onClose }: Props) => {
       {history.length === 0 ? (
         <p className="py-8 text-center text-sm text-neutral-500">Nothing calculated yet.</p>
       ) : (
-        <ol className="flex flex-1 flex-col gap-1 overflow-y-auto pr-1">
+        <ol ref={tapeRef} className="flex flex-1 flex-col gap-1 overflow-y-auto pr-1">
           {history.map((entry, index) => (
             <li key={index}>{line(entry, decimals)}</li>
           ))}
