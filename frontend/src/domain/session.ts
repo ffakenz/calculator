@@ -27,11 +27,19 @@ export type Showing =
   | { readonly showing: 'held'; readonly value: string }
   | { readonly showing: 'answered'; readonly value: string }
 
-/** What a result is wanted for — decided when the calculation is sent, applied when it lands. */
+/**
+ * What a result is wanted for — decided when the calculation is sent, applied when it
+ * lands. `substitute` and `transform` do the same thing to the display and differ in
+ * whose calculation it was: a percent or a sign flip is a call the calculator issues on
+ * the user's behalf while building something else, where a one-key power is the thing
+ * the user asked for. Only the second is theirs to keep, so only it reaches the pill
+ * and the tape (ADR 13).
+ */
 type Reason =
   | { readonly then: 'hold'; readonly operator: Operator }
   | { readonly then: 'settle' }
   | { readonly then: 'substitute' }
+  | { readonly then: 'transform' }
 
 export type Awaiting = Reason & { readonly calculation: Calculation }
 
@@ -127,6 +135,10 @@ export const reduce = (session: Session, key: Key): Step => {
       return settle(session)
     case 'percent':
       return send(session, calculation('divide', current(session), '100'), { then: 'substitute' })
+    // x², x³, √ and 1/x are one power each against a constant exponent (ADR 14), so a
+    // shorthand is an ordinary chained call and this side still does no arithmetic.
+    case 'raise':
+      return send(session, calculation('power', current(session), key.exponent), { then: 'transform' })
   }
 }
 
@@ -163,6 +175,14 @@ export const applyOutcome = (session: Session, outcome: Outcome): Session => {
     // showing, which makes the answer that operation's right operand.
     case 'substitute':
       return { ...idle, display: { showing: 'answered', value: outcome.result } }
+    // A one-key power does the same to the display — 5 + 9 √ leaves the 5 + waiting on
+    // the 3 — but the calculation was the user's own, so it lands in the pill too.
+    case 'transform':
+      return {
+        ...idle,
+        display: { showing: 'answered', value: outcome.result },
+        last: some(session.status.awaiting.calculation),
+      }
   }
 }
 
