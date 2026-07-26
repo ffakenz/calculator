@@ -128,6 +128,25 @@ describe('the history as a tape beside the session', () => {
     )
   })
 
+  it('records a failure as a failure, beside the calculation that caused it', () => {
+    const { fold } = driven([
+      { ok: false, error: { code: 'DIVISION_BY_ZERO', message: 'division by zero' } },
+    ])
+    const divided = fold([
+      { press: 'digit', digit: '1' },
+      { press: 'operator', operator: 'divide' },
+      { press: 'digit', digit: '0' },
+      { press: 'equals' },
+    ])
+    expect(divided.history).toEqual([
+      {
+        entry: 'failure',
+        calculation: { kind: 'binary', operator: 'divide', left: '1', right: '0' },
+        error: { code: 'DIVISION_BY_ZERO', message: 'division by zero' },
+      },
+    ])
+  })
+
   it('marks a clear that threw something away, and only then', () => {
     const { fold } = driven([{ ok: true, result: '3' }])
     const nothing = fold([{ press: 'clear' }])
