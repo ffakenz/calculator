@@ -456,6 +456,24 @@ describe('the mode lever', () => {
     expect(screen.queryByRole('button', { name: 'square root' })).toBeNull()
   })
 
+  // The question is about the session that was showing when it was asked. Closing the
+  // panel has to take it with it, or reopening offers to clear work it was never about.
+  it('does not keep a question that the panel was closed on', async () => {
+    const it = calculator(answering('3'))
+    await extended(it)
+    await it.press('5', 'power')
+    await it.choose('basic')
+    expect(screen.getByRole('alert')).toBeInTheDocument()
+
+    await it.press('close mode')
+    await it.press('clear', '7', 'add', '2')
+
+    await it.press('mode')
+    expect(screen.queryByRole('alert')).toBeNull()
+    await it.press('close mode')
+    expect(it.display()).toBe('7 + 2')
+  })
+
   it('dismisses the question before the panel on Escape', async () => {
     const it = calculator(answering('3'))
     await extended(it)

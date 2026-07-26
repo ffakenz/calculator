@@ -99,6 +99,14 @@ export const Calculator = ({ calculate, decimals }: Props) => {
     dispatch({ key })
   }, [])
 
+  // A question the lever asked is about the session that was showing when it was asked,
+  // so it cannot outlive the panel: reopening onto a stale one would offer to clear work
+  // it was never about.
+  const close = useCallback(() => {
+    setPanel('none')
+    setAsking(none)
+  }, [])
+
   // The keyboard is a second keypad, reaching the same alphabet. Anything it claims is
   // the calculator's, so the browser does not also act on it — Enter and `/` especially.
   // A panel takes the keyboard while it is open: Escape dismisses it, and nothing else
@@ -110,7 +118,7 @@ export const Calculator = ({ calculate, decimals }: Props) => {
         if (event.key !== 'Escape') return
         event.preventDefault()
         if (asking.some) setAsking(none)
-        else setPanel('none')
+        else close()
         return
       }
       const key = fromKeystroke(event)
@@ -123,7 +131,7 @@ export const Calculator = ({ calculate, decimals }: Props) => {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [press, panel, asking, mode])
+  }, [press, panel, asking, mode, close])
 
   // Widening keeps the session, and so does narrowing while nothing on screen needs a key
   // the narrower mode has dropped. Otherwise the lever asks rather than deciding (ADR 13).
@@ -212,7 +220,7 @@ export const Calculator = ({ calculate, decimals }: Props) => {
         history={history}
         decimals={decimals}
         open={panel === 'history'}
-        onClose={() => setPanel('none')}
+        onClose={close}
       />
       <ModePanel
         mode={mode}
@@ -221,7 +229,7 @@ export const Calculator = ({ calculate, decimals }: Props) => {
         onChoose={choose}
         onConfirm={clearAndSwitch}
         onCancel={() => setAsking(none)}
-        onClose={() => setPanel('none')}
+        onClose={close}
       />
     </section>
   )

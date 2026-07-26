@@ -39,7 +39,7 @@ type Run = { readonly session: Session; readonly sent: readonly Operator[] }
  * whether each answer lands: left unsettled, the run stops on a calculation in flight,
  * which is one of the three places `expressible` has to look.
  */
-const fold = (pressed: readonly Key[], settling: boolean): Run =>
+const foldFrom = (session: Session, pressed: readonly Key[], settling: boolean): Run =>
   pressed.reduce<Run>(
     (run, key) => {
       const step = reduce(run.session, key)
@@ -49,8 +49,10 @@ const fold = (pressed: readonly Key[], settling: boolean): Run =>
         sent: [...run.sent, step.command.calculation.operator],
       }
     },
-    { session: blank, sent: [] },
+    { session, sent: [] },
   )
+
+const fold = (pressed: readonly Key[], settling: boolean): Run => foldFrom(blank, pressed, settling)
 
 const inMode = (mode: Mode) => (pressed: readonly Key[]) => pressed.filter((key) => admitsKey(mode, key))
 
@@ -107,17 +109,32 @@ describe('changing mode', () => {
     )
   })
 
-  it('only refuses a session holding an operator the mode does not offer', () => {
+  /**
+   * The claim `expressible` exists to make, stated as behaviour rather than by
+   * re-deriving what it reads. Work is built with the whole alphabet and the lever pulled
+   * down part-way through; whenever it went through without asking, everything that
+   * follows has to stay inside the narrower mode — including the answer to a calculation
+   * that was still in flight when the lever moved, which is where a confirmation carries
+   * an operator that has not become pending yet.
+   */
+  it('never lets a mode it switched to silently send an operator that mode refuses', () => {
     fc.assert(
-      fc.property(modes, fc.array(keys, { maxLength: 24 }), fc.boolean(), (mode, pressed, settling) => {
-        const { session } = fold(pressed, settling)
-        const held = [
-          ...(session.pending.some ? [session.pending.value.operator] : []),
-          ...(session.repeat.some ? [session.repeat.value.operator] : []),
-          ...(session.status.status === 'awaiting' ? [session.status.awaiting.calculation.operator] : []),
-        ]
-        expect(expressible(mode, session)).toBe(held.every((operator) => admits(mode, operator)))
-      }),
+      fc.property(
+        fc.array(keys, { maxLength: 24 }),
+        fc.array(keys, { maxLength: 12 }),
+        fc.boolean(),
+        (before, after, settling) => {
+          const opened = fold(before, settling)
+          if (!expressible('basic', opened.session)) return
+          const landed =
+            opened.session.status.status === 'awaiting'
+              ? applyOutcome(opened.session, ANSWER)
+              : opened.session
+          const narrowed = foldFrom(landed, inMode('basic')(after), true)
+          expect(narrowed.sent.every((operator) => admits('basic', operator))).toBe(true)
+          expect(expressible('basic', narrowed.session)).toBe(true)
+        },
+      ),
     )
   })
 })

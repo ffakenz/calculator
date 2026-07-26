@@ -1,5 +1,5 @@
 import type { Key, Operator } from './key'
-import type { Session } from './session'
+import type { Awaiting, Session } from './session'
 
 /**
  * What the calculator is right now, in the order of what each offers: every mode
@@ -91,5 +91,16 @@ export const expressible = (mode: Mode, session: Session): boolean =>
 const live = (session: Session): readonly Operator[] => [
   ...(session.pending.some ? [session.pending.value.operator] : []),
   ...(session.repeat.some ? [session.repeat.value.operator] : []),
-  ...(session.status.status === 'awaiting' ? [session.status.awaiting.calculation.operator] : []),
+  ...(session.status.status === 'awaiting' ? inFlight(session.status.awaiting) : []),
 ]
+
+/**
+ * A calculation in flight names **two** operators when an operator confirmed it: the one
+ * being computed, and the one waiting to become pending once the answer lands. Reading
+ * only the first would let a narrowing through while a confirmation is in the air, and
+ * the answer would then install an operator the narrower mode does not offer.
+ */
+const inFlight = (awaiting: Awaiting): readonly Operator[] =>
+  awaiting.then === 'hold'
+    ? [awaiting.calculation.operator, awaiting.operator]
+    : [awaiting.calculation.operator]
