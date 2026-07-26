@@ -109,7 +109,7 @@ const typed = (text: string): readonly Key[] =>
  * assembles each calculation and carries each answer into the next, left to right. The
  * real arithmetic is the service's, and it is proven against the service — never here.
  */
-type Chainable = Exclude<Operator, 'divide'>
+type Chainable = Exclude<Operator, 'divide' | 'power'>
 
 const applyInt = (left: bigint, operator: Chainable, right: bigint): bigint => {
   switch (operator) {
@@ -123,7 +123,9 @@ const applyInt = (left: bigint, operator: Chainable, right: bigint): bigint => {
 }
 
 const chainAnswer = ({ operator, left, right }: Calculation): Outcome => {
-  if (operator === 'divide') throw new Error('the integer chain never divides')
+  if (operator === 'divide' || operator === 'power') {
+    throw new Error(`the integer chain never ${operator}s`)
+  }
   return { ok: true, result: `${applyInt(BigInt(left), operator, BigInt(right))}` }
 }
 

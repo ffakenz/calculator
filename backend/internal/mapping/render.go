@@ -36,7 +36,7 @@ func (r errorResponse) status() int {
 	switch r.Error.Code {
 	case domain.MalformedInput:
 		return http.StatusBadRequest
-	case domain.DivisionByZero:
+	case domain.DivisionByZero, domain.UnrepresentableResult:
 		return http.StatusOK
 	}
 	return http.StatusInternalServerError

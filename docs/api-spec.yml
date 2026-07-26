@@ -57,12 +57,18 @@ paths:
               chain-a-result:
                 summary: the answer to 22 ÷ 7, sent straight back as an operand
                 value: { kind: binary, operator: multiply, left: "22/7", right: "7" }
+              square-root:
+                summary: the √ key — 9 ^ 1/2, one exact call (ADR 14)
+                value: { kind: binary, operator: power, left: "9", right: "1/2" }
+              irrational-root:
+                summary: 2 ^ 1/2 — √2, which no exact rational spells
+                value: { kind: binary, operator: power, left: "2", right: "1/2" }
       responses:
         '200':
           description: |
             The request satisfied the contract. The body is the result-or-error
-            union: a success, or a domain failure (DIVISION_BY_ZERO) carried here
-            rather than as a 4xx.
+            union: a success, or a domain failure — DIVISION_BY_ZERO or
+            UNREPRESENTABLE_RESULT — carried here rather than as a 4xx.
           content:
             application/json:
               schema:
@@ -77,11 +83,19 @@ paths:
                 success-chained:
                   summary: 22/7 × 7 = 22 — the chain is exact end to end (ADR 10)
                   value: { ok: true, result: "22" }
+                success-root:
+                  summary: 9 ^ 1/2 = 3 — an exact root answers exactly
+                  value: { ok: true, result: "3" }
                 division-by-zero:
                   summary: 1 ÷ 0 — domain failure carried at 200
                   value:
                     ok: false
                     error: { code: DIVISION_BY_ZERO, message: division by zero }
+                unrepresentable-result:
+                  summary: 2 ^ 1/2 — √2 has no exact rational form, carried at 200
+                  value:
+                    ok: false
+                    error: { code: UNREPRESENTABLE_RESULT, message: no exact rational result }
         '400':
           description: |
             The request never satisfied the contract — a strict-decode rejection, an
@@ -178,9 +192,14 @@ components:
     Operator:
       type: string
       description: |
-        The v1 binary operators (ADR 2). Exponentiation is not in v1; unary
-        operations (negate, percentage) await the `unary` variant.
-      enum: [add, subtract, multiply, divide]
+        The binary operators — the four the basic calculator folds (ADR 2), plus
+        `power`, which extended mode reaches (ADR 14). Exponentiation is exact or not
+        at all: `x^(p/q)` answers only when the exact q-th roots exist, so `9^(1/2)` is
+        `3` while `2^(1/2)` is UNREPRESENTABLE_RESULT rather than an approximation.
+        `power` is binary because `x²`, `√x` and `1/x` are `x^2`, `x^(1/2)` and `x^-1`;
+        the `unary` variant stays reserved for operations that genuinely take one
+        operand.
+      enum: [add, subtract, multiply, divide, power]
     OperandString:
       type: string
       description: |
@@ -244,6 +263,11 @@ components:
     ErrorCode:
       type: string
       description: |
-        The basic calculator's two failure codes (ADR 4). MALFORMED_INPUT is a
-        boundary failure → 400; DIVISION_BY_ZERO is a domain failure → 200.
-      enum: [MALFORMED_INPUT, DIVISION_BY_ZERO]
+        The calculator's failure codes (ADR 4); the set grows but never churns.
+        MALFORMED_INPUT is a boundary failure → 400. DIVISION_BY_ZERO and
+        UNREPRESENTABLE_RESULT are domain failures → 200: the input was well formed and
+        the arithmetic was attempted, so neither belongs in the 4xx rate.
+        UNREPRESENTABLE_RESULT covers both an exact result with no rational form
+        (`2^(1/2)`) and one too large to represent (ADR 14) — the caller can do nothing
+        different about either, and the message distinguishes them.
+      enum: [MALFORMED_INPUT, DIVISION_BY_ZERO, UNREPRESENTABLE_RESULT]

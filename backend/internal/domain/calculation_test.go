@@ -3,6 +3,7 @@ package domain_test
 import (
 	"math/rand"
 	"reflect"
+	"strconv"
 	"testing"
 	"testing/quick"
 
@@ -14,10 +15,30 @@ var (
 	subtract = operator("subtract")
 	multiply = operator("multiply")
 	divide   = operator("divide")
+	power    = operator("power")
 
 	zero = number("0")
 	one  = number("1")
 )
+
+// A whole exponent small enough that the powers it asks for stay cheap; the large
+// ones are the size guard's business, and FuzzHandler's.
+type smallExponent int
+
+func (smallExponent) Generate(r *rand.Rand, _ int) reflect.Value {
+	return reflect.ValueOf(smallExponent(r.Intn(9) - 4))
+}
+
+// A root index, the q in x^(1/q).
+type rootIndex int
+
+func (rootIndex) Generate(r *rand.Rand, _ int) reflect.Value {
+	return reflect.ValueOf(rootIndex(2 + r.Intn(5)))
+}
+
+func whole(n int) domain.Number { return number(strconv.Itoa(n)) }
+
+func reciprocal(n rootIndex) domain.Number { return number("1/" + strconv.Itoa(int(n))) }
 
 type anyNumber struct{ n domain.Number }
 
@@ -28,7 +49,7 @@ func (anyNumber) Generate(r *rand.Rand, _ int) reflect.Value {
 type anyCalculation struct{ c domain.Calculation }
 
 func (anyCalculation) Generate(r *rand.Rand, _ int) reflect.Value {
-	operators := []domain.Operator{add, subtract, multiply, divide}
+	operators := []domain.Operator{add, subtract, multiply, divide, power}
 	right := generateOperand(r)
 	if r.Intn(4) == 0 {
 		right = "0"
@@ -116,12 +137,85 @@ func TestEvaluationIsTotalAndReferentiallyTransparent(t *testing.T) {
 		second, secondFailure, secondIsResult := domain.Evaluate(c.c)
 		if !firstIsResult {
 			return !secondIsResult &&
-				firstFailure.Code == domain.DivisionByZero &&
-				secondFailure.Code == domain.DivisionByZero
+				firstFailure.Code == secondFailure.Code &&
+				isDomainFailure(firstFailure.Code)
 		}
 		return secondIsResult && first.String() == second.String()
 	}
 	check(t, total)
+}
+
+// The only failures evaluation may produce: a division with no answer, and an exact
+// result the rational domain cannot spell (ADR 14). A boundary code reaching here
+// would mean the domain had started rejecting input, which is not its job.
+func isDomainFailure(code domain.ErrorCode) bool {
+	return code == domain.DivisionByZero || code == domain.UnrepresentableResult
+}
+
+func TestRaisingToZeroAndOneAreIdentities(t *testing.T) {
+	identity := func(a anyNumber) bool {
+		return same(apply(power, a.n, one), a.n) && same(apply(power, a.n, zero), one)
+	}
+	check(t, identity)
+}
+
+// x^(a+b) = x^a · x^b over the whole numbers — the law that makes the keypad's x²
+// and 1/x mean what they say, since they are x^2 and x^-1.
+func TestExponentsAddWhenPowersMultiply(t *testing.T) {
+	adds := func(a anyNumber, first, second smallExponent) bool {
+		if same(a.n, zero) {
+			return true
+		}
+		return same(
+			apply(power, a.n, whole(int(first)+int(second))),
+			apply(multiply, apply(power, a.n, whole(int(first))), apply(power, a.n, whole(int(second)))),
+		)
+	}
+	check(t, adds)
+}
+
+// The root is exact or it is refused — the whole of ADR 14's promise. Whenever
+// x^(1/q) answers, raising that answer back by q reproduces x exactly.
+func TestAnExactRootRaisedBackReproducesItsInput(t *testing.T) {
+	exact := func(a anyNumber, q rootIndex) bool {
+		root, failure, isResult := domain.Evaluate(domain.NewBinary(power, a.n, reciprocal(q)))
+		if !isResult {
+			return failure.Code == domain.UnrepresentableResult
+		}
+		return same(apply(power, root, whole(int(q))), a.n)
+	}
+	check(t, exact)
+}
+
+// The direction the previous property cannot see: a value that *is* a perfect q-th
+// power must be recognised as one. An integer root that floored by a single unit
+// would still satisfy the property above by refusing everything.
+func TestAPerfectPowerIsRecognisedAsOne(t *testing.T) {
+	recognised := func(a anyNumber, q rootIndex) bool {
+		raised := apply(power, a.n, whole(int(q)))
+		root, _, isResult := domain.Evaluate(domain.NewBinary(power, raised, reciprocal(q)))
+		// An even root cannot carry a sign back, so the root is compared by what it
+		// raises to rather than against the operand it came from.
+		return isResult && same(apply(power, root, whole(int(q))), raised)
+	}
+	check(t, recognised)
+}
+
+func TestZeroToANegativePowerIsDivisionByZero(t *testing.T) {
+	fails := func(q rootIndex) bool {
+		_, failure, isResult := domain.Evaluate(domain.NewBinary(power, zero, whole(-int(q))))
+		return !isResult && failure.Code == domain.DivisionByZero
+	}
+	check(t, fails)
+}
+
+// The guard that keeps a nine-byte exponent from buying a gigabyte of numerator.
+// It is a refusal, not a slow answer: nothing is multiplied before the size is known.
+func TestAnOversizedPowerIsRefusedRatherThanComputed(t *testing.T) {
+	_, failure, isResult := domain.Evaluate(domain.NewBinary(power, number("2"), number("99999999999")))
+	if isResult || failure.Code != domain.UnrepresentableResult {
+		t.Errorf("2^99999999999: failure %v, isResult %v, want UNREPRESENTABLE_RESULT", failure, isResult)
+	}
 }
 
 func TestDecimalArithmeticIsExact(t *testing.T) {
@@ -135,6 +229,12 @@ func TestDecimalArithmeticIsExact(t *testing.T) {
 		{"22", divide, "7", "22/7"},
 		{"1", divide, "3", "1/3"},
 		{"0.3", subtract, "0.1", "1/5"},
+		{"9", power, "1/2", "3"},
+		{"8", power, "1/3", "2"},
+		{"5", power, "-1", "1/5"},
+		{"2/3", power, "2", "4/9"},
+		{"0.25", power, "1/2", "1/2"},
+		{"-8", power, "1/3", "-2"},
 	}
 	for _, calculation := range exact {
 		result, failure, isResult := domain.Evaluate(

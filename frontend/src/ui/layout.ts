@@ -15,6 +15,7 @@ export const OPERATOR_FACES: Readonly<Record<Operator, string>> = {
   multiply: '×',
   subtract: '−',
   add: '+',
+  power: '^',
 }
 
 const operator = (operator: Operator): Pad => ({
