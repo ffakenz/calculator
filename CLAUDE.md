@@ -88,13 +88,17 @@ not merely "optional" (ADR 0002, 0003).
   The main display holds the expression as it is built — the committed operand, its
   operator, and the operand under them once there is one — and the result once one is
   submitted; a pill above it holds the last calculation the user composed. The display
-  renders no `=`.
+  renders no `=`. A clock button opens a panel over the keypad holding a tape of every
+  calculation the session has composed, oldest first, marked wherever AC or a delete
+  cleared something (ADR 0012).
   Illegal input is unrepresentable rather than validated: the literal
   being typed takes one decimal point, is never empty, and deletes back to `0`;
   deleting past that unwinds the operator and then the operand under it. The first
   operator takes whatever is showing as its left operand, so a leading minus makes a
   number negative by the ordinary meaning of `0 − n`. The keyboard is a second keypad:
-  digits, `+ - * /`, `=`/Enter, `c`/Escape for AC, Backspace, `%`, `n`.
+  digits, `+ - * /`, `=`/Enter, `c`/Escape for AC, Backspace, `%`, `n` — Escape instead
+  closes the history panel when it is open, and while it is, no key reaches the
+  calculator underneath.
 - Renders the exact result to at most `VITE_DISPLAY_DECIMALS` places (default 12),
   truncated toward zero rather than rounded, trailing zeros trimmed, appending `…`
   when nonzero digits continue; the exact fraction is one tap away — live once a
