@@ -113,17 +113,15 @@ export const Calculator = ({ calculate, decimals }: Props) => {
       className="relative w-full max-w-sm rounded-4xl bg-neutral-900 p-3 shadow-2xl shadow-black/50 ring-1 ring-white/10 sm:p-4"
     >
       <div inert={showing}>
-        <div className="flex items-center px-2 pt-1">
-          <button
-            ref={clockRef}
-            type="button"
-            aria-label="history"
-            onClick={() => setShowing((open) => !open)}
-            className="cursor-pointer rounded-full p-1.5 text-lg text-neutral-400 hover:bg-neutral-800 hover:text-white"
-          >
-            <span aria-hidden>&#128337;</span>
-          </button>
-        </div>
+        <button
+          ref={clockRef}
+          type="button"
+          aria-label="history"
+          onClick={() => setShowing((open) => !open)}
+          className="absolute top-3 left-3 cursor-pointer rounded-full p-1.5 text-lg text-neutral-400 hover:bg-neutral-800 hover:text-white sm:top-4 sm:left-4"
+        >
+          <span aria-hidden>&#128337;</span>
+        </button>
         <Display
           session={session}
           decimals={decimals}
