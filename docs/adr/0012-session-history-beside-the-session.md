@@ -26,11 +26,19 @@ much worse proof of what AC and delete are supposed to guarantee.
 - It records only what the user **composed**: a calculation whose `Awaiting.then` is
   `hold` (an operator confirming a pending one) or `settle` (`=`, or a repeat of the
   last operation). It never records a `substitute` — the calls the calculator issues
-  on the user's behalf for `%` and `±`. This is the same predicate `Session.last`
-  already reads for the display pill (ADR 11), so the pill and the tape can never
-  disagree about what counts as a calculation.
+  on the user's behalf for `%` and `±`. This is the same `Awaiting.then` predicate
+  `Session.last` reads for the display pill (ADR 11): both agree on what counts as
+  *composed*. They part ways on failure — `applyOutcome` returns before it reaches
+  that predicate when a calculation fails, so `Session.last` never advances past the
+  last calculation that answered, while the tape's `afterOutcome` already knows the
+  outcome failed and records it anyway, as a `failure` entry beside what caused it. A
+  pill that could show a failed calculation would be the stranger display; a tape
+  that hid one would be the worse record.
 - A clear appends a **mark** rather than truncating the tape — a dashed separator
-  between what came before and what comes after. `record` refuses to let a mark lead
+  between what came before and what comes after. So does a delete that unwinds a
+  pending operator off the tape, even though nothing was cleared: `1 + 2 =` then `×`
+  then Backspace marks the tape exactly as AC would, and the UI labels every mark
+  `cleared` regardless of which one produced it. `record` refuses to let a mark lead
   the tape or follow another mark, so the tape never opens with one and marks never
   run back to back.
 
@@ -47,3 +55,8 @@ much worse proof of what AC and delete are supposed to guarantee.
 - The cost is that the two folds must be stepped together. The component's reducer is
   now the only place that knows both; a caller stepping the session on its own —
   through `reduce` directly, say — would silently lose the tape.
+- The tape is unbounded: nothing caps or trims it, so a long session in one tab keeps
+  every calculation in memory for as long as the tab stays open.
+- A tape entry renders the same truncated decimal the main display would (ADR 6), but
+  unlike the display it has no tap-to-reveal: once truncated, an entry's exact
+  fraction is not reachable again.
