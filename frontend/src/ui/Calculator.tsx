@@ -118,9 +118,21 @@ export const Calculator = ({ calculate, decimals }: Props) => {
           type="button"
           aria-label="history"
           onClick={() => setShowing((open) => !open)}
-          className="absolute top-3 left-3 cursor-pointer rounded-full p-1.5 text-lg text-neutral-400 hover:bg-neutral-800 hover:text-white sm:top-4 sm:left-4"
+          className="absolute top-3 left-3 inline-flex cursor-pointer items-center justify-center rounded-full p-2.5 text-neutral-400 hover:bg-neutral-800 hover:text-white sm:top-4 sm:left-4"
         >
-          <span aria-hidden>&#128337;</span>
+          <svg
+            aria-hidden
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.5}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="size-5"
+          >
+            <circle cx="12" cy="12" r="9" />
+            <polyline points="12 7 12 12 15 14" />
+          </svg>
         </button>
         <Display
           session={session}
