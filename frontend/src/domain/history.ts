@@ -43,11 +43,16 @@ export const afterKey = (history: History, before: Session, after: Session): His
  * calculator issues on their behalf are `substitute`, and stay off it.
  */
 export const afterOutcome = (history: History, awaiting: Awaiting, outcome: Outcome): History => {
-  if (awaiting.then === 'substitute') return history
-  return record(
-    history,
-    outcome.ok
-      ? { entry: 'calculation', calculation: awaiting.calculation, result: outcome.result }
-      : { entry: 'failure', calculation: awaiting.calculation, error: outcome.error },
-  )
+  switch (awaiting.then) {
+    case 'hold':
+    case 'settle':
+      return record(
+        history,
+        outcome.ok
+          ? { entry: 'calculation', calculation: awaiting.calculation, result: outcome.result }
+          : { entry: 'failure', calculation: awaiting.calculation, error: outcome.error },
+      )
+    case 'substitute':
+      return history
+  }
 }

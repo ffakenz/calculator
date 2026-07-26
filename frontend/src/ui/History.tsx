@@ -55,7 +55,7 @@ const line = (entry: Entry, decimals: number) => {
   switch (entry.entry) {
     case 'mark':
       return (
-        <div aria-label="cleared" className="flex items-center gap-2 py-2">
+        <div role="separator" aria-label="cleared" className="flex items-center gap-2 py-2">
           <span className="flex-1 border-t border-dashed border-neutral-700" />
           <span className="text-[10px] tracking-widest text-neutral-600 uppercase">cleared</span>
           <span className="flex-1 border-t border-dashed border-neutral-700" />
