@@ -86,8 +86,6 @@ func (n Number) div(m Number) (Number, bool) {
 	return Number{r: *new(big.Rat).Quo(&n.r, &m.r)}, true
 }
 
-var wholeOne = big.NewInt(1)
-
 // An answer is allowed to be about as large as a question, which the boundary already
 // caps at 65536 bytes. Without a bound the exponent buys size for nothing: eleven
 // bytes ask for 2^99999999999 and no amount of memory answers it. The bound is read
@@ -110,7 +108,7 @@ func (n Number) pow(exponent Number) (Number, Failure, bool) {
 // denominator must each be a perfect index-th power — and refuses when it is not.
 // A negative operand has a real root only under an odd index.
 func (n Number) nthRoot(index *big.Int) (Number, Failure, bool) {
-	if index.Cmp(wholeOne) == 0 {
+	if index.Cmp(big.NewInt(1)) == 0 {
 		return n, Failure{}, true
 	}
 	numerator, denominator := n.r.Num(), n.r.Denom()
@@ -119,7 +117,7 @@ func (n Number) nthRoot(index *big.Int) (Number, Failure, bool) {
 		return Number{}, unrepresentableResult("an even root of a negative number is not a real number"), false
 	}
 	top, isTop := exactRoot(new(big.Int).Abs(numerator), index)
-	bottom, isBottom := exactRoot(denominator, index)
+	bottom, isBottom := exactRoot(new(big.Int).Set(denominator), index)
 	if !isTop || !isBottom {
 		return Number{}, unrepresentableResult("no exact rational result"), false
 	}
@@ -154,13 +152,20 @@ func (n Number) raise(exponent *big.Int) (Number, Failure, bool) {
 }
 
 // A power multiplies bit length, so the answer's size is the operand's times the
-// exponent. Zero and ±1 are the values that do not grow, whatever is asked of them,
-// and they are exactly the ones whose two lengths sum to no more than two.
+// exponent. Two cases never grow and so are never refused: the first power, whose answer
+// is the operand the boundary has already accepted — refusing it would make `power` less
+// total than `multiply` over the very same operands — and zero and ±1, which are exactly
+// the values whose two lengths sum to no more than two.
 func fits(numerator, denominator, magnitude *big.Int) bool {
+	if magnitude.Cmp(big.NewInt(1)) == 0 {
+		return true
+	}
 	bits := int64(numerator.BitLen() + denominator.BitLen())
 	if bits <= 2 {
 		return true
 	}
+	// Divided rather than multiplied so a large operand cannot overflow the comparison;
+	// the first power is already answered above, which is what the flooring would lose.
 	return magnitude.IsInt64() && magnitude.Int64() <= maxResultBits/bits
 }
 
@@ -169,7 +174,7 @@ func fits(numerator, denominator, magnitude *big.Int) bool {
 // floor is then multiplied back out to decide, so a rounded root is never mistaken
 // for an exact one.
 func exactRoot(x, index *big.Int) (*big.Int, bool) {
-	if x.Sign() == 0 || x.Cmp(wholeOne) == 0 {
+	if x.Sign() == 0 || x.Cmp(big.NewInt(1)) == 0 {
 		return new(big.Int).Set(x), true
 	}
 	// x is at least 2 here, so a whole root needs 2^index <= x. Anything above that
@@ -177,9 +182,9 @@ func exactRoot(x, index *big.Int) (*big.Int, bool) {
 	if !index.IsInt64() || index.Int64() >= int64(x.BitLen()) {
 		return nil, false
 	}
-	degree, below := index, new(big.Int).Sub(index, wholeOne)
+	degree, below := index, new(big.Int).Sub(index, big.NewInt(1))
 	// x < 2^BitLen, so 2^ceil(BitLen/index) is above the root and the descent is safe.
-	guess := new(big.Int).Lsh(wholeOne, uint((int64(x.BitLen())+index.Int64()-1)/index.Int64()))
+	guess := new(big.Int).Lsh(big.NewInt(1), uint((int64(x.BitLen())+index.Int64()-1)/index.Int64()))
 	for {
 		next := new(big.Int).Exp(guess, below, nil)
 		next.Quo(x, next)

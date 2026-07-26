@@ -4,6 +4,7 @@ import (
 	"math/rand"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/quick"
 
@@ -207,6 +208,24 @@ func TestZeroToANegativePowerIsDivisionByZero(t *testing.T) {
 		return !isResult && failure.Code == domain.DivisionByZero
 	}
 	check(t, fails)
+}
+
+// The guard bounds growth, not size. Raising to the first power hands back the operand
+// the boundary already accepted, so it has to answer wherever multiply would — the
+// operand here is deliberately longer than the bound the guard compares against, which
+// is exactly where refusing it would make power the less total of the two.
+func TestTheFirstPowerAnswersForAnyOperandTheBoundaryAccepts(t *testing.T) {
+	operand := number("0." + strings.Repeat("1", 45000))
+	unchanged, failure, isResult := domain.Evaluate(domain.NewBinary(power, operand, one))
+	if !isResult || unchanged.String() != operand.String() {
+		t.Errorf("x^1 refused (%v), want the operand back unchanged", failure)
+	}
+	if _, failure, isResult := domain.Evaluate(domain.NewBinary(power, operand, whole(-1))); !isResult {
+		t.Errorf("x^-1 refused (%v), want the reciprocal", failure)
+	}
+	if _, _, isResult := domain.Evaluate(domain.NewBinary(power, operand, whole(2))); isResult {
+		t.Error("x^2 answered for an operand this size, want it refused as too large")
+	}
 }
 
 // The guard that keeps a nine-byte exponent from buying a gigabyte of numerator.
