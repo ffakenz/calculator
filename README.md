@@ -232,13 +232,14 @@ Field names are matched exactly — `LEFT` is not `left`. `Content-Type: applica
 is required, not advisory, which is why every example above sends it; a body over 64 KiB
 is refused unread, naming the limit.
 
-There are exactly **two error codes**. The code is the contract; the message is for
-people.
+There are **three error codes**, and the set grows without churning. The code is the
+contract; the message is for people.
 
 | Code | Layer | Status |
 | --- | --- | --- |
 | `MALFORMED_INPUT` | boundary — the request never satisfied the contract | `400` |
 | `DIVISION_BY_ZERO` | domain — a valid request whose result is a typed failure | `200` |
+| `UNREPRESENTABLE_RESULT` | domain — an exact result with no rational form (`2^(1/2)`), or one too large to represent | `200` |
 
 Two statuses carry no body at all: `405` for a method the endpoint does not serve, and
 `404` for any other path. Neither attempted a calculation, so neither has a union to
@@ -309,15 +310,15 @@ Two kinds of test, because a test earns its place by proving something.
 **Properties** (`backend/internal/domain`) state the pure core's laws over generated
 values using `testing/quick`, Go's QuickCheck: commutativity, associativity,
 identities, distributivity, `(a÷b)×b = a`, the operand grammar, canonical
-lowest-terms rendering, and that evaluation is total and referentially transparent
-with `DIVISION_BY_ZERO` as its only failure.
+lowest-terms rendering, the exponent laws in both directions, and that evaluation is
+total and referentially transparent with the domain's two codes as its only failures.
 
 **Contract tests** (`backend/internal/handling`) hold the boundary to
 `docs/api-spec.yml`, loaded *at test runtime*. Every response is validated against
 the whole schema with `kin-openapi` ([ADR 9](docs/adr/0009-schema-validation-in-the-contract-tests.md)),
 so a constraint the document expresses is enforced whether or not a test names it.
 Beside that sit the claims validation cannot express: that the boundary accepts
-exactly the inputs the spec admits, that both error codes are reachable, and the
+exactly the inputs the spec admits, that every error code is reachable, and the
 documented examples replayed through the real handler. Editing the spec without
 editing the code fails the build; that is the point.
 

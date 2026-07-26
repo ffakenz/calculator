@@ -21,7 +21,7 @@ whatever comes back.
 Translate at the boundary: strict-decode the request into the domain operation,
 parsing each operand string into a `Number`; encode the result-or-error into
 the response DTO; map the outcome to a status — `MALFORMED_INPUT` → `400`, success and
-`DIVISION_BY_ZERO` → `200` (ADRs 3–6). Decoding uses `encoding/json/v2`, which
+the domain's failures → `200` (ADRs 3–6). Decoding uses `encoding/json/v2`, which
 matches field names case-sensitively and rejects unknown members; the standard
 `encoding/json` would accept `LEFT` as `left`, making the answer depend on JSON key
 order. The package choice and its build flag are in the
@@ -82,13 +82,13 @@ production paths; the ports are the seams.
 
 A test earns its place by proving something, in two kinds. **Properties**
 (`testing/quick`, plus fuzz targets) state the pure core's laws over generated
-values: the field laws, the operand grammar, canonical lowest-terms rendering, and
-that evaluation is total and referentially transparent with `DIVISION_BY_ZERO` as its
-only failure. **Contract tests** hold the boundary to
+values: the field laws, the exponent laws in both directions, the operand grammar,
+canonical lowest-terms rendering, and that evaluation is total and referentially
+transparent with the domain's two codes as its only failures. **Contract tests** hold the boundary to
 [`docs/api-spec.yml`](../../docs/api-spec.yml), loaded at test runtime: every
 response is validated against the whole schema (ADR 9), and beside that sit the
 claims validation cannot express — that the boundary accepts exactly the inputs the
-spec admits, that both error codes are reachable, and the documented examples
+spec admits, that every error code is reachable, and the documented examples
 replayed through the real handler. Between them, the arithmetic is proved by law and
 the wire by contract; nothing is asserted twice.
 

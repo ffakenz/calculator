@@ -313,7 +313,7 @@ since the approved set is an ADR-level decision.
   fuzz iteration — is **validated against the whole schema** with `kin-openapi`
   (ADR 0009), so a constraint the document expresses is enforced whether or not a
   test names it. Alongside it sit the claims validation cannot express: that the
-  boundary accepts *exactly* the inputs the spec admits, that both error codes are
+  boundary accepts *exactly* the inputs the spec admits, that every error code is
   reachable, and the documented examples replayed through the real handler. Editing
   the spec without editing the code fails the build; that is the point.
 - Run backend tests with **`-count=1`** (what `make backend-test` does): the
