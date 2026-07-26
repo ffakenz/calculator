@@ -118,7 +118,7 @@ export const Calculator = ({ calculate, decimals }: Props) => {
           type="button"
           aria-label="history"
           onClick={() => setShowing((open) => !open)}
-          className="absolute top-3 left-3 inline-flex cursor-pointer items-center justify-center rounded-full p-2.5 text-neutral-400 hover:bg-neutral-800 hover:text-white sm:top-4 sm:left-4"
+          className="absolute top-3 left-3 inline-flex cursor-pointer items-center justify-center rounded-full p-3 text-neutral-400 hover:bg-neutral-800 hover:text-white sm:top-4 sm:left-4"
         >
           <svg
             aria-hidden
