@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 
 import type { Entry, History as Tape } from '../domain/history'
 import { parseRational, toDecimal } from '../domain/rational'
@@ -10,8 +10,10 @@ export const History = ({ history, decimals, open, onClose }: Props) => {
   const tapeRef = useRef<HTMLOListElement>(null)
 
   // Opening the panel — or the tape growing while it stays open — should show the
-  // newest entry, not strand the view wherever it last scrolled to.
-  useEffect(() => {
+  // newest entry, not strand the view wherever it last scrolled to. useLayoutEffect,
+  // not useEffect, so the scroll lands before the opening frame paints rather than a
+  // frame after it.
+  useLayoutEffect(() => {
     if (!open) return
     const tape = tapeRef.current
     if (tape === null) return
