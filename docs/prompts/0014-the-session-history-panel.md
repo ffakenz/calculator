@@ -16,10 +16,13 @@ dashed `cleared` rule wherever AC or a delete unwound something. The tape is
 `src/domain/history.ts`, a second pure fold stepped beside `session` in `Calculator`'s
 reducer rather than held inside it, so `Session`'s two proofs — that AC and enough deletes
 return it to `initial` — stay exactly as strong as they were before it existed. Recorded as
-[ADR 12](../adr/0012-session-history-beside-the-session.md). Seven commits: the module and
-its laws — two, the second closing a gap a review found — folding it into the reducer, the
-panel, a focus trap the plan never asked for, gating the keyboard behind it, and proving the
-tape against the real service. `make ci` green
+[ADR 12](../adr/0012-session-history-beside-the-session.md). Seven commits carried out the
+plan itself: the module and its laws (two, the second closing a gap a review found), folding
+it into the reducer, the panel, a focus trap the plan never asked for, gating the keyboard
+behind it, and proving the tape against the real service. Thirteen commits touch code in
+all, tests and documentation aside — the rest hardening the tape's own behaviour, a height
+regression a phone-sized viewport turned up and its fix, two requests from the user, and a
+review's own two findings once the branch looked finished (below). `make ci` green
 throughout, ending at 6 files, 54 tests in the fast suite, up from the 39 this branch was
 cut from; `make frontend-integration` green at 9, up from 8.
 
@@ -131,6 +134,35 @@ beside `session` rather than a field inside it, because `Session` already carrie
 proofs — AC to `initial`, and enough deletes to `initial` — that compare the whole session
 by equality, and a growing tape held inside it would have weakened both from "equals
 `initial`" to "equals `initial`, except for the history."
+
+### 6. What kept surfacing once the branch looked done
+
+Driving the finished panel against a phone-sized viewport turned up a regression the fast
+suite had no way to see: the clock, added inline beside the display, had grown the whole
+section to 676px against `main`'s 632px at a 667px-tall viewport — enough to push the page
+into a vertical scroll a calculator has no business causing. Taking the clock out of its own
+flow row and positioning it absolutely over the top-left corner put the section back to
+632px, since an element taken out of flow no longer contributes to the height of anything it
+sits over.
+
+Two requests came from the user mid-run, neither in the plan: draw the clock as a
+hand-written monochrome stroke SVG rather than the emoji standing in for it, and let the
+panel slide open and closed instead of appearing and disappearing outright. The second
+changed how the panel exists more than how it looks: a `<div>` that only ever renders while
+`open` is true has nothing to animate on the way out, so the panel now stays mounted
+throughout, `aria-hidden` and `inert` both following `!open` in place of the panel's own
+presence in the DOM. That is a different use of `inert` from the one Section 3 describes —
+there, `inert` marks the calculator's own chrome while the panel sits over it; here, it marks
+the panel itself while it sits behind nothing, closed and unreachable. A reader stopping at
+Section 3 would not expect to find `inert` on the panel too.
+
+A review after the branch looked finished found two more things worth a commit each: the
+previous-calculation pill, `justify-end` and capped only by `max-w-full`, could grow left
+into the clock's own corner once an operand was long enough — every result becomes the next
+left operand, so this took no special effort to reach — closed by reserving the clock's
+width on the pill's row so the two can never meet; and the clock's own tap target, 40×40
+against the usual 44, widened to match now that growing it costs nothing a phone-sized
+viewport hasn't already priced in.
 
 ## Verified
 

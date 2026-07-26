@@ -21,10 +21,10 @@ export const History = ({ history, decimals, open, onClose }: Props) => {
   }, [open, history])
 
   // Stays mounted while closed so the slide has something to animate on the way out.
-  // inert removes it from tab order and pointer reach in a real browser; aria-hidden
-  // removes it from the accessibility tree — and from this suite's role queries, which
-  // skip aria-hidden subtrees but not inert ones. Both are load-bearing; neither alone
-  // hides it from both audiences.
+  // aria-hidden takes it out of the accessibility tree — a closed dialog has no business
+  // there — and inert takes it out of tab order and pointer reach. Neither subsumes the
+  // other: inert's own promise to hide from assistive technology besides is honoured
+  // unevenly across browser and AT pairings even where inert itself is supported.
   return (
     <div
       role="dialog"
