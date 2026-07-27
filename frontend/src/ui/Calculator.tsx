@@ -140,21 +140,26 @@ export const Calculator = ({ calculate, decimals }: Props) => {
       const blocked = blocking(next, session)
       if (blocked.length === 0) {
         setMode(next)
-        setAsking(none)
+        // A switch that went through has nothing left to say, so the panel gets out of
+        // the way and shows the keypad it just chose.
+        close()
         return
       }
       setAsking(some({ mode: next, operators: blocked }))
     },
-    [session],
+    [session, close],
   )
 
   // Clearing goes through the ordinary clear key, so the session returns to `initial` down
   // the path AC already takes and the tape marks itself (ADR 13).
-  const clearAndSwitch = useCallback((next: Mode) => {
-    dispatch({ key: { press: 'clear' } })
-    setMode(next)
-    setAsking(none)
-  }, [])
+  const clearAndSwitch = useCallback(
+    (next: Mode) => {
+      dispatch({ key: { press: 'clear' } })
+      setMode(next)
+      close()
+    },
+    [close],
+  )
 
   return (
     <section

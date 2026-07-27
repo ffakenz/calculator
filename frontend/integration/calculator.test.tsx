@@ -30,7 +30,6 @@ const calculator = () => {
     extended: async () => {
       await user.click(screen.getByRole('button', { name: 'mode' }))
       await user.click(screen.getByRole('radio', { name: 'extended' }))
-      await user.click(screen.getByRole('button', { name: 'close mode' }))
     },
   }
 }

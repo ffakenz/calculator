@@ -68,10 +68,9 @@ const calculator = (port: Port = answering('42')) => {
   }
 }
 
-/** Switched into extended and back out of the panel, ready to use the wider pad. */
+/** Switched into extended — a switch that goes through closes the panel behind it. */
 const extended = async (pad: ReturnType<typeof calculator>) => {
   await pad.choose('extended')
-  await pad.press('close mode')
 }
 
 /** One calculator, driven to a standstill, so two ways of driving it can be compared. */
@@ -362,6 +361,30 @@ describe('the mode lever', () => {
     expect(screen.getByRole('button', { name: 'divide' })).toBeInTheDocument()
   })
 
+  // A switch that goes through has nothing left to say, so it gets out of the way rather
+  // than leaving the pad it just chose hidden behind the panel that chose it.
+  it('closes itself as soon as a mode is selected', async () => {
+    const it = calculator(answering('3'))
+    await it.choose('extended')
+
+    expect(screen.queryByRole('dialog', { name: 'mode' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'square root' })).toBeInTheDocument()
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'mode' }))
+  })
+
+  it('closes itself once a narrowing has been confirmed, but not while it asks', async () => {
+    const it = calculator(answering('3'))
+    await extended(it)
+    await it.press('5', 'power')
+
+    await it.choose('basic')
+    expect(screen.getByRole('dialog', { name: 'mode' })).toBeInTheDocument()
+
+    await it.press('Clear and switch')
+    expect(screen.queryByRole('dialog', { name: 'mode' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'square root' })).toBeNull()
+  })
+
   it('sends a one-key power as a single call and shows its answer', async () => {
     const sent: string[] = []
     const port: Port = (calculation) => {
@@ -434,7 +457,6 @@ describe('the mode lever', () => {
 
     await it.choose('basic')
     await it.press('Clear and switch')
-    await it.press('close mode')
 
     expect(it.display()).toBe('0')
     expect(screen.queryByRole('button', { name: 'square root' })).toBeNull()
@@ -452,7 +474,6 @@ describe('the mode lever', () => {
 
     await it.choose('basic')
     expect(screen.queryByRole('alert')).toBeNull()
-    await it.press('close mode')
     expect(screen.queryByRole('button', { name: 'square root' })).toBeNull()
   })
 
