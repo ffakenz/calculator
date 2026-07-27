@@ -15,12 +15,25 @@ const GRID: Readonly<Record<Columns, string>> = {
   5: 'grid-cols-5',
 }
 
+/**
+ * A key is square and centred in its cell, and takes its size from whichever side of that
+ * cell is the tighter one: four columns leave a cell wider than it is tall, five leave it
+ * narrower. Sizing off the cell rather than off the column is what keeps the pad — and so
+ * the whole calculator — the same height in every mode; only the keys inside it resize.
+ */
+const KEY: Readonly<Record<Columns, string>> = {
+  4: 'h-full',
+  5: 'w-full',
+}
+
 type Props = Readonly<{ mode: Mode; onPress: (key: Key) => void; disabled: boolean }>
 
 export const Keypad = ({ mode, onPress, disabled }: Props) => {
   const { columns, pads } = keypadFor(mode)
   return (
-    <div className={`grid gap-2 sm:gap-3 ${GRID[columns]}`}>
+    // Five rows in a box whose height follows the width, so the pad is the same size
+    // whatever the mode puts in it.
+    <div className={`grid aspect-[4/5] grid-rows-5 gap-2 sm:gap-3 ${GRID[columns]}`}>
       {pads.map((pad) => (
         <button
           key={pad.label}
@@ -30,7 +43,7 @@ export const Keypad = ({ mode, onPress, disabled }: Props) => {
           // only way back from a request that does not come back.
           disabled={disabled && pad.key.press !== 'clear'}
           onClick={() => onPress(pad.key)}
-          className={`aspect-square rounded-full text-2xl font-light transition-colors select-none sm:text-3xl disabled:opacity-60 ${TONES[pad.tone]}`}
+          className={`aspect-square place-self-center rounded-full text-2xl font-light transition-colors select-none sm:text-3xl disabled:opacity-60 ${KEY[columns]} ${TONES[pad.tone]}`}
         >
           <span aria-hidden>{pad.face}</span>
         </button>
