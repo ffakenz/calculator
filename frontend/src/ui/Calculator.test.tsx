@@ -73,14 +73,32 @@ const extended = async (pad: ReturnType<typeof calculator>) => {
   await pad.choose('extended')
 }
 
-/** One calculator, driven to a standstill, so two ways of driving it can be compared. */
+/**
+ * One calculator, driven to a standstill, so two ways of driving it can be compared.
+ * The unmount is in a `finally` because a run that fails must still take its calculator
+ * with it: left mounted, the next test renders a second one beside it and inherits
+ * whatever the first was holding, which turns one failure into a cascade of unrelated ones.
+ */
 const drive = async (run: (pad: ReturnType<typeof calculator>) => Promise<void>) => {
   const pad = calculator()
-  await run(pad)
-  const shown = pad.display()
-  cleanup()
-  return shown
+  try {
+    await run(pad)
+    return pad.display()
+  } finally {
+    cleanup()
+  }
 }
+
+/**
+ * The parity tests below each drive two whole calculators per case through real pointer
+ * and keyboard events, so they cost seconds rather than milliseconds — several times that
+ * under coverage instrumentation on a loaded runner. They get a timeout that reflects what
+ * they actually are, rather than borrowing a five-second default chosen for tests that
+ * press one key: at that default they were passing locally and failing in CI on the same
+ * commit, and a timeout there strands an async property that goes on driving the *next*
+ * test's calculator.
+ */
+const SLOW = 30_000
 
 describe('the calculator display', () => {
   // The service sends an exact rational; the display's job is to render it — a truncated
@@ -234,7 +252,7 @@ describe('the calculator display', () => {
       }),
       { numRuns: 25 },
     )
-  })
+  }, SLOW)
 
   // The property above draws randomly, so on its own an alias is only probably exercised —
   // `/` was the one that kept slipping through. This walks the table so every one lands.
@@ -244,7 +262,7 @@ describe('the calculator display', () => {
       const typed = await drive((pad) => pad.type(stroke))
       expect(typed, `${stroke} should reach the ${label} key`).toBe(clicked)
     }
-  })
+  }, SLOW)
 
   it('understands every keystroke the extended keypad draws a button for', async () => {
     for (const [label, stroke] of PAIRED_EXTENDED) {
@@ -259,7 +277,7 @@ describe('the calculator display', () => {
       })
       expect(typed, `${stroke} should reach the ${label} key`).toBe(clicked)
     }
-  })
+  }, SLOW)
 
   it('leaves keystrokes that are not its own to the browser', async () => {
     const it = calculator()
