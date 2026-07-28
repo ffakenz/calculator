@@ -24,7 +24,7 @@ Focus, in order:
      and is **never referenced above the boundary**. Strings on the wire, never
      JSON numbers; the backend **never rounds**.
    - Contract: one endpoint `POST /api/v1/calculations`; fixed result-or-error
-     union `{ ok, ... }`; exactly two error codes with layer-keyed status
+     union `{ ok, ... }`; a small, stable error-code set with layer-keyed status
      (`MALFORMED_INPUT` → 400, `DIVISION_BY_ZERO` → 200). `docs/api-spec.yml` is
      the source of truth; the TypeScript client is generated, **never hand-edited**.
 3. **Functional discipline** — referential transparency; immutability (no mutation

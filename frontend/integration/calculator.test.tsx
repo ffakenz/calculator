@@ -27,6 +27,10 @@ const calculator = () => {
     settles: (shown: string) =>
       waitFor(() => expect(screen.getByLabelText('display').textContent).toBe(shown)),
     previous: () => screen.getByLabelText('previous').textContent,
+    extended: async () => {
+      await user.click(screen.getByRole('button', { name: 'mode' }))
+      await user.click(screen.getByRole('radio', { name: 'extended' }))
+    },
   }
 }
 
@@ -102,6 +106,63 @@ describe('the calculator against the running service', () => {
     await it.press('clear')
     expect(screen.queryByRole('alert')).toBeNull()
     await it.settles('0')
+  })
+
+  it('raises to a power the service computes exactly', async () => {
+    const it = calculator()
+    await it.extended()
+    await it.press('5', 'power', '3', 'equals')
+    await it.settles('125')
+    expect(it.previous()).toBe('5 ^ 3')
+  })
+
+  // The √ key is one power against a constant exponent (ADR 14) — proven here to be a
+  // single call the service answers, not arithmetic this side performs.
+  it('answers a root that is exact', async () => {
+    const it = calculator()
+    await it.extended()
+    await it.press('9', 'square root')
+    await it.settles('3')
+  })
+
+  // The other half of ADR 14: the domain refuses rather than approximating, and the
+  // refusal arrives as a typed failure the display can report.
+  it('reports the service refusing a root with no exact rational value', async () => {
+    const it = calculator()
+    await it.extended()
+    await it.press('2', 'square root')
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/exact rational/i))
+
+    await it.press('clear')
+    expect(screen.queryByRole('alert')).toBeNull()
+    await it.settles('0')
+  })
+
+  it('reads a reciprocal as one over what is showing', async () => {
+    const it = calculator()
+    await it.extended()
+    await it.press('4', 'reciprocal')
+    await it.settles('0.25')
+  })
+
+  // A one-key power replaces what is showing without disturbing the operation waiting
+  // on it, the way a percent does — but unlike a percent it is the user's own
+  // calculation, so it reaches the tape.
+  it('leaves a pending operation standing while a root resolves', async () => {
+    const it = calculator()
+    await it.extended()
+    await it.press('5', 'add', '9', 'square root')
+    await it.settles('5 + 3')
+
+    await it.press('equals')
+    await it.settles('8')
+
+    await it.press('history')
+    const tape = screen.getByRole('dialog', { name: 'history' })
+    // The tape renders every operand as the decimal the display would (ADR 6), so the
+    // constant exponent behind the √ key reads 0.5 rather than the 1/2 that was sent.
+    expect(tape.textContent).toContain('9 ^ 0.5')
+    expect(tape.textContent).toContain('5 + 3')
   })
 
   it('keeps a tape of the session, across a clear, against the real service', async () => {

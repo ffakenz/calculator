@@ -20,6 +20,7 @@ type ContractCode = components['schemas']['ErrorCode']
 const CODES = {
   MALFORMED_INPUT: 'MALFORMED_INPUT',
   DIVISION_BY_ZERO: 'DIVISION_BY_ZERO',
+  UNREPRESENTABLE_RESULT: 'UNREPRESENTABLE_RESULT',
 } as const satisfies { [K in ContractCode]: K }
 
 export const CONTRACT_CODES: readonly ContractCode[] = Object.values(CODES)

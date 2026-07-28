@@ -30,7 +30,7 @@ flowchart TB
   end
 
   FClient ==>|"POST /api/v1/calculations · operands as decimal or exact-rational strings"| Handling
-  Handling ==>|"200 result or DIVISION_BY_ZERO · 400 MALFORMED_INPUT · result: exact rational"| FClient
+  Handling ==>|"200 result or a domain failure · 400 MALFORMED_INPUT · result: exact rational"| FClient
   FClient --> FDisp
 ```
 
@@ -63,7 +63,7 @@ stays exact from the first keypress to the last. Detail in
 | --- | --- | --- |
 | Single operation union, folded | [2](adr/0002-single-operation-as-the-calculation-unit.md) | backend architecture |
 | Exact-rational `Number` | [3](adr/0003-numbers-as-exact-rationals.md) | backend architecture |
-| Typed failures, two codes | [4](adr/0004-typed-failures-with-stable-error-codes.md) | backend architecture |
+| Typed failures with stable codes | [4](adr/0004-typed-failures-with-stable-error-codes.md) | backend architecture |
 | Strict boundary, layer-keyed status | [5](adr/0005-calculation-over-http.md) | api-spec.yml, backend architecture |
 | Exact result on the wire; display precision | [6](adr/0006-result-representation-and-display-precision.md) | frontend architecture |
 | OpenAPI is the contract source | [7](adr/0007-openapi-as-the-contract-source.md) | api-spec.yml |
@@ -72,6 +72,8 @@ stays exact from the first keypress to the last. Detail in
 | Every result is a valid operand | [10](adr/0010-every-result-is-a-valid-operand.md) | api-spec.yml, backend architecture |
 | The calculator session as a pure key-fold | [11](adr/0011-the-calculator-session-as-a-pure-key-fold.md) | frontend architecture |
 | Session history beside the session | [12](adr/0012-session-history-beside-the-session.md) | frontend architecture |
+| Calculator modes as a nested alphabet | [13](adr/0013-calculator-modes-as-a-nested-alphabet.md) | frontend architecture |
+| Exponentiation in the rational domain | [14](adr/0014-exponentiation-in-the-rational-domain.md) | backend architecture, api-spec.yml |
 
 The result crosses as an exact rational (ADR 6); how many decimals to render is the
 frontend's decision, and the endpoint never rounds. Operands admit that same spelling,

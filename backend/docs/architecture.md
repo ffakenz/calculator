@@ -21,7 +21,7 @@ whatever comes back.
 Translate at the boundary: strict-decode the request into the domain operation,
 parsing each operand string into a `Number`; encode the result-or-error into
 the response DTO; map the outcome to a status — `MALFORMED_INPUT` → `400`, success and
-`DIVISION_BY_ZERO` → `200` (ADRs 3–6). Decoding uses `encoding/json/v2`, which
+the domain's failures → `200` (ADRs 3–6). Decoding uses `encoding/json/v2`, which
 matches field names case-sensitively and rejects unknown members; the standard
 `encoding/json` would accept `LEFT` as `left`, making the answer depend on JSON key
 order. The package choice and its build flag are in the
@@ -51,10 +51,19 @@ result-or-error by invoking the evaluator. Pure orchestration — no I/O, no HTT
 - **Fold (default) evaluator** — a total function over the operation; the binary variant
   is the depth-1 case of the expression tree it will one day fold. It guards `÷0`,
   returning `DIVISION_BY_ZERO` rather than failing (ADRs 2, 4).
-- **Errors** — typed failures with stable codes, `DIVISION_BY_ZERO` and
-  `MALFORMED_INPUT` (ADR 4).
+- **`power`** — a fifth binary operator, exact or not at all (ADR 14). `x^(p/q)` takes
+  the `q`-th root first and answers only when the numerator and denominator are both
+  perfect `q`-th powers, so `9^(1/2)` is `3` while `2^(1/2)` is a typed failure rather
+  than an approximation. `big.Rat` has no `Sqrt` and `big.Int` no `Root`, so the whole
+  root is Newton's method over `big.Int`, proven by the property that a returned root
+  raised back reproduces its input. A size guard bounds the answer before anything is
+  multiplied — eleven bytes of exponent would otherwise ask for a numerator no memory
+  answers.
+- **Errors** — typed failures with stable codes: `DIVISION_BY_ZERO`,
+  `UNREPRESENTABLE_RESULT` and `MALFORMED_INPUT` (ADRs 4, 14).
 - *Invariants:* total and pure — same input, same output, no effects; no NaN, infinity,
-  or overflow can arise over the rationals (ADR 3).
+  or overflow can arise over the rationals (ADR 3). A value that escapes them is refused,
+  never approximated.
 
 ### Repository — outbound port (reserved)
 No adapter *and no code* in v1: the basic calculator is stateless, so nothing is
@@ -73,13 +82,13 @@ production paths; the ports are the seams.
 
 A test earns its place by proving something, in two kinds. **Properties**
 (`testing/quick`, plus fuzz targets) state the pure core's laws over generated
-values: the field laws, the operand grammar, canonical lowest-terms rendering, and
-that evaluation is total and referentially transparent with `DIVISION_BY_ZERO` as its
-only failure. **Contract tests** hold the boundary to
+values: the field laws, the exponent laws in both directions, the operand grammar,
+canonical lowest-terms rendering, and that evaluation is total and referentially
+transparent with the domain's two codes as its only failures. **Contract tests** hold the boundary to
 [`docs/api-spec.yml`](../../docs/api-spec.yml), loaded at test runtime: every
 response is validated against the whole schema (ADR 9), and beside that sit the
 claims validation cannot express — that the boundary accepts exactly the inputs the
-spec admits, that both error codes are reachable, and the documented examples
+spec admits, that every error code is reachable, and the documented examples
 replayed through the real handler. Between them, the arithmetic is proved by law and
 the wire by contract; nothing is asserted twice.
 

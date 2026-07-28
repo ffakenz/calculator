@@ -101,6 +101,9 @@ func TestEveryResponseConformsToTheSchema(t *testing.T) {
 		{"success", binaryRequest("add", "0.1", "0.2")},
 		{"non-terminating", binaryRequest("divide", "22", "7")},
 		{"division by zero", binaryRequest("divide", "1", "0")},
+		{"exact root", binaryRequest("power", "9", "1/2")},
+		{"irrational root", binaryRequest("power", "2", "1/2")},
+		{"oversized power", binaryRequest("power", "2", "99999999999")},
 		{"malformed operand", binaryRequest("add", "x", "1")},
 		{"unknown operator", binaryRequest("modulo", "1", "2")},
 		{"unknown kind", map[string]any{"kind": "unary", "operator": "add", "left": "1", "right": "2"}},
@@ -127,6 +130,7 @@ func TestSpecExamplesReplayThroughTheHandler(t *testing.T) {
 		{request: "divide", status: http.StatusOK, response: "success-nonterminating"},
 		{request: "add-decimals", status: http.StatusOK, response: "success"},
 		{request: "chain-a-result", status: http.StatusOK, response: "success-chained"},
+		{request: "square-root", status: http.StatusOK, response: "success-root"},
 	}
 	for _, example := range replay {
 		body, found := requests[example.request]
@@ -150,8 +154,9 @@ func TestSpecExamplesReplayThroughTheHandler(t *testing.T) {
 // documented error cannot describe something the service never returns.
 func TestDocumentedFailuresAreReachable(t *testing.T) {
 	reachable := map[string]map[string]any{
-		"division-by-zero": binaryRequest("divide", "1", "0"),
-		"malformed":        binaryRequest("add", "x", "1"),
+		"division-by-zero":       binaryRequest("divide", "1", "0"),
+		"malformed":              binaryRequest("add", "x", "1"),
+		"unrepresentable-result": binaryRequest("power", "2", "1/2"),
 	}
 	for _, status := range []int{http.StatusOK, http.StatusBadRequest} {
 		for name, example := range examplesFor(t, status) {
@@ -328,13 +333,14 @@ func TestFieldNamesAreMatchedExactly(t *testing.T) {
 	}
 }
 
-// Both codes reachable, and no others: validation proves each response's code is
+// Every code reachable, and no others: validation proves each response's code is
 // declared, never that the declared set is exhausted.
 func TestReachableErrorCodesAreExactlyTheSpecEnum(t *testing.T) {
 	_, malformed := exchangeOf(t, encode(t, binaryRequest("add", "x", "1")))
 	_, byZero := exchangeOf(t, encode(t, binaryRequest("divide", "1", "0")))
+	_, irrational := exchangeOf(t, encode(t, binaryRequest("power", "2", "1/2")))
 
-	reached := []string{errorCode(t, malformed), errorCode(t, byZero)}
+	reached := []string{errorCode(t, malformed), errorCode(t, byZero), errorCode(t, irrational)}
 	declared := enumOf(t, "ErrorCode")
 	sort.Strings(reached)
 	sort.Strings(declared)
@@ -570,6 +576,15 @@ func FuzzHandler(f *testing.F) {
 		`{"kind":"binary","operator":"divide","left":"1","right":"0"}`,
 		`{"kind":"binary","operator":"add","left":"1"}`,
 		`{"kind":"binary","operator":"add","left":"1","right":"2","LEFT":"9"}`,
+		// The exponent is where a few bytes can ask for an unbounded answer, so the
+		// seeds reach for the sizes and the roots the guard exists to refuse.
+		`{"kind":"binary","operator":"power","left":"9","right":"1/2"}`,
+		`{"kind":"binary","operator":"power","left":"2","right":"1/2"}`,
+		`{"kind":"binary","operator":"power","left":"2","right":"99999999999"}`,
+		`{"kind":"binary","operator":"power","left":"0","right":"-1"}`,
+		`{"kind":"binary","operator":"power","left":"-8","right":"1/3"}`,
+		`{"kind":"binary","operator":"power","left":"99999","right":"99999"}`,
+		`{"kind":"binary","operator":"power","left":"1/99999","right":"-99999"}`,
 		`{`, ``,
 	} {
 		f.Add(seed)

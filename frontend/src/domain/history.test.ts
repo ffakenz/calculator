@@ -3,7 +3,7 @@ import fc from 'fast-check'
 
 import { afterKey, afterOutcome, empty, record, type Entry, type History } from './history'
 import { applyOutcome, initial, reduce, type Session } from './session'
-import { DIGITS, type Key, type Operator } from './key'
+import { DIGITS, EXPONENTS, type Key, type Operator } from './key'
 import type { Outcome } from './outcome'
 
 const CALCULATION = { kind: 'binary', operator: 'add', left: '1', right: '2' } as const
@@ -24,11 +24,12 @@ const hasAdjacentMarks = (history: History): boolean =>
   })
 
 const digits = fc.constantFrom(...DIGITS)
-const operators = fc.constantFrom<Operator[]>('add', 'subtract', 'multiply', 'divide')
+const operators = fc.constantFrom<Operator[]>('add', 'subtract', 'multiply', 'divide', 'power')
 
 const keys: fc.Arbitrary<Key> = fc.oneof(
   digits.map((digit) => ({ press: 'digit', digit }) as const),
   operators.map((operator) => ({ press: 'operator', operator }) as const),
+  fc.constantFrom(...EXPONENTS).map((exponent) => ({ press: 'raise', exponent }) as const),
   fc.constantFrom<Key[]>(
     { press: 'point' },
     { press: 'equals' },
@@ -166,6 +167,36 @@ describe('the history as a tape beside the session', () => {
         error: { code: 'DIVISION_BY_ZERO', message: 'division by zero' },
       },
     ])
+  })
+
+  // Both replace what is showing and leave a pending operation alone, so the tape is
+  // the only place they part: the root is the calculation the user asked for, where the
+  // hundredth is one the calculator took on their behalf while they built something else.
+  it('records a one-key power but not the percent behind a percentage', () => {
+    const { fold } = driven([{ ok: true, result: '3' }])
+    const rooted = fold([{ press: 'digit', digit: '9' }, { press: 'raise', exponent: '1/2' }])
+    expect(rooted.history).toEqual([
+      {
+        entry: 'calculation',
+        calculation: { kind: 'binary', operator: 'power', left: '9', right: '1/2' },
+        result: '3',
+      },
+    ])
+
+    const percented = fold([{ press: 'digit', digit: '9' }, { press: 'percent' }])
+    expect(percented.history).toEqual(empty)
+  })
+
+  it('leaves a pending operation standing while a one-key power resolves', () => {
+    const { fold } = driven([{ ok: true, result: '3' }])
+    const rooted = fold([
+      { press: 'digit', digit: '5' },
+      { press: 'operator', operator: 'add' },
+      { press: 'digit', digit: '9' },
+      { press: 'raise', exponent: '1/2' },
+    ])
+    expect(rooted.session.pending.some).toBe(true)
+    expect(rooted.history.map((entry) => entry.entry)).toEqual(['calculation'])
   })
 
   it('marks a clear that threw something away, and only then', () => {

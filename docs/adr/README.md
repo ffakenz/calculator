@@ -28,3 +28,5 @@ why we keep these.
 - [10. Every Result Is a Valid Operand](0010-every-result-is-a-valid-operand.md)
 - [11. The Calculator Session as a Pure Key-Fold](0011-the-calculator-session-as-a-pure-key-fold.md)
 - [12. Session History Beside the Session](0012-session-history-beside-the-session.md)
+- [13. Calculator Modes as a Nested Alphabet](0013-calculator-modes-as-a-nested-alphabet.md)
+- [14. Exponentiation in the Rational Domain](0014-exponentiation-in-the-rational-domain.md)

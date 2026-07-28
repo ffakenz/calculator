@@ -30,8 +30,9 @@ export const Display = ({ session, decimals, exact, onToggleExact }: Props) => {
         )}
       </div>
       {/* Held at the tallest bucket's height, so the row does not shrink when a long
-          expression shrinks the type. */}
-      <div className="flex h-15 w-full items-end justify-end">
+          expression shrinks the type. Left-padded clear of the mode lever the way the
+          pill above is of the clock — the two buttons share that column. */}
+      <div className="flex h-15 w-full items-end justify-end pl-10">
         <button
           type="button"
           aria-label="display"
@@ -54,12 +55,17 @@ export const Display = ({ session, decimals, exact, onToggleExact }: Props) => {
   )
 }
 
-/** A long expression shrinks to fit rather than being cut off, the way a calculator's does. */
+/**
+ * A long expression shrinks to fit rather than being cut off, the way a calculator's
+ * does. The buckets are what actually fits the row at the shell's full width, measured
+ * rather than guessed: the row gives up its leftmost 40px to the clock and the mode
+ * lever above it, and every threshold came down by the digit or two that cost.
+ */
 const sizeFor = (shown: string): string => {
-  if (shown.length <= 9) return 'text-6xl'
-  if (shown.length <= 12) return 'text-5xl'
-  if (shown.length <= 17) return 'text-4xl'
-  if (shown.length <= 24) return 'text-3xl'
+  if (shown.length <= 8) return 'text-6xl'
+  if (shown.length <= 10) return 'text-5xl'
+  if (shown.length <= 13) return 'text-4xl'
+  if (shown.length <= 16) return 'text-3xl'
   return 'text-2xl'
 }
 

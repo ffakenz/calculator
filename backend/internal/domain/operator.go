@@ -34,6 +34,12 @@ func (division) apply(left, right Number) (Number, Failure, bool) {
 	return quotient, Failure{}, true
 }
 
+type exponentiation struct{}
+
+func (exponentiation) apply(left, right Number) (Number, Failure, bool) {
+	return left.pow(right)
+}
+
 func ParseOperator(name string) (Operator, bool) {
 	switch name {
 	case "add":
@@ -44,6 +50,8 @@ func ParseOperator(name string) (Operator, bool) {
 		return multiplication{}, true
 	case "divide":
 		return division{}, true
+	case "power":
+		return exponentiation{}, true
 	}
 	return nil, false
 }

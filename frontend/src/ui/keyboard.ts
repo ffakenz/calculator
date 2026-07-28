@@ -31,6 +31,13 @@ export const fromKeystroke = (event: KeyboardEvent): Option<Key> => {
     case '=':
     case 'Enter':
       return some({ press: 'equals' })
+    case '^':
+      return some({ press: 'operator', operator: 'power' })
+    // The one shorthand with a spelling of its own. x², x³ and 1/x have none, and need
+    // none: they are ^2, ^3 and ^-1, all of which the keyboard already reaches.
+    case 'r':
+    case 'R':
+      return some({ press: 'raise', exponent: '1/2' })
     case '%':
       return some({ press: 'percent' })
     case 'n':

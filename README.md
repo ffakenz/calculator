@@ -131,6 +131,17 @@ A clock icon opens a panel over the keypad holding a tape of every calculation t
 session has composed, oldest first, with a marked separator wherever AC or a delete
 cleared something ([ADR 12](docs/adr/0012-session-history-beside-the-session.md)).
 
+Below it, a lever selects the **mode**
+([ADR 13](docs/adr/0013-calculator-modes-as-a-nested-alphabet.md)). *Basic* is the pad
+above. *Extended* adds a column — `x²`, `x³`, `√`, `xʸ`, `1/x` — each one `power` call
+against the service ([ADR 14](docs/adr/0014-exponentiation-in-the-rational-domain.md)),
+so exactness survives: `√9` is `3`, and `√2` reports that no exact rational answers
+rather than returning a rounded one. *Scientific* — parentheses and whole expressions —
+is named on the lever and not yet selectable, the way ADR 2 named its variants before
+shipping them. The alphabets nest, so widening never disturbs what is on screen;
+narrowing asks first when the calculation showing needs a key the narrower pad has
+dropped.
+
 ## The API
 
 One endpoint, `POST /api/v1/calculations`. The request is an operation union
@@ -221,13 +232,14 @@ Field names are matched exactly — `LEFT` is not `left`. `Content-Type: applica
 is required, not advisory, which is why every example above sends it; a body over 64 KiB
 is refused unread, naming the limit.
 
-There are exactly **two error codes**. The code is the contract; the message is for
-people.
+There are **three error codes**, and the set grows without churning. The code is the
+contract; the message is for people.
 
 | Code | Layer | Status |
 | --- | --- | --- |
 | `MALFORMED_INPUT` | boundary — the request never satisfied the contract | `400` |
 | `DIVISION_BY_ZERO` | domain — a valid request whose result is a typed failure | `200` |
+| `UNREPRESENTABLE_RESULT` | domain — an exact result with no rational form (`2^(1/2)`), or one too large to represent | `200` |
 
 Two statuses carry no body at all: `405` for a method the endpoint does not serve, and
 `404` for any other path. Neither attempted a calculation, so neither has a union to
@@ -252,6 +264,8 @@ design narrative is [`docs/architecture.md`](docs/architecture.md).
 | [10 — Every result is a valid operand](docs/adr/0010-every-result-is-a-valid-operand.md) | A calculator chains, so the service must accept what it produces. Widening the operand grammar to exact rationals makes a chain of calls exact end to end. |
 | [11 — The calculator session as a pure key-fold](docs/adr/0011-the-calculator-session-as-a-pure-key-fold.md) | The interesting part of the frontend is a state machine. Keeping it pure and describing effects rather than performing them makes the whole UX provable without a browser. |
 | [12 — Session history beside the session](docs/adr/0012-session-history-beside-the-session.md) | A tape of what was calculated, folded beside the session rather than held inside it, so AC and delete keep exactly the proofs they had before it existed. |
+| [13 — Calculator modes as a nested alphabet](docs/adr/0013-calculator-modes-as-a-nested-alphabet.md) | Basic, extended and scientific as one union whose key sets nest, so widening a mode can never invalidate what is on screen and only narrowing has to ask. |
+| [14 — Exponentiation in the rational domain](docs/adr/0014-exponentiation-in-the-rational-domain.md) | `power` as a fifth binary operator rather than a new variant, exact or refused — which keeps ADR 3's line where it was drawn instead of crossing it for a square-root key. |
 
 ### Assumptions
 
@@ -296,15 +310,15 @@ Two kinds of test, because a test earns its place by proving something.
 **Properties** (`backend/internal/domain`) state the pure core's laws over generated
 values using `testing/quick`, Go's QuickCheck: commutativity, associativity,
 identities, distributivity, `(a÷b)×b = a`, the operand grammar, canonical
-lowest-terms rendering, and that evaluation is total and referentially transparent
-with `DIVISION_BY_ZERO` as its only failure.
+lowest-terms rendering, the exponent laws in both directions, and that evaluation is
+total and referentially transparent with the domain's two codes as its only failures.
 
 **Contract tests** (`backend/internal/handling`) hold the boundary to
 `docs/api-spec.yml`, loaded *at test runtime*. Every response is validated against
 the whole schema with `kin-openapi` ([ADR 9](docs/adr/0009-schema-validation-in-the-contract-tests.md)),
 so a constraint the document expresses is enforced whether or not a test names it.
 Beside that sit the claims validation cannot express: that the boundary accepts
-exactly the inputs the spec admits, that both error codes are reachable, and the
+exactly the inputs the spec admits, that every error code is reachable, and the
 documented examples replayed through the real handler. Editing the spec without
 editing the code fails the build; that is the point.
 

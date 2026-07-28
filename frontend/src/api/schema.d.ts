@@ -74,11 +74,16 @@ export interface components {
             right: components["schemas"]["OperandString"];
         };
         /**
-         * @description The v1 binary operators (ADR 2). Exponentiation is not in v1; unary
-         *     operations (negate, percentage) await the `unary` variant.
+         * @description The binary operators — the four the basic calculator folds (ADR 2), plus
+         *     `power`, which extended mode reaches (ADR 14). Exponentiation is exact or not
+         *     at all: `x^(p/q)` answers only when the exact q-th roots exist, so `9^(1/2)` is
+         *     `3` while `2^(1/2)` is UNREPRESENTABLE_RESULT rather than an approximation.
+         *     `power` is binary because `x²`, `√x` and `1/x` are `x^2`, `x^(1/2)` and `x^-1`;
+         *     the `unary` variant stays reserved for operations that genuinely take one
+         *     operand.
          * @enum {string}
          */
-        Operator: "add" | "subtract" | "multiply" | "divide";
+        Operator: "add" | "subtract" | "multiply" | "divide" | "power";
         /**
          * @description An operand as a string, never a JSON number (ADR 3): a JSON number is a
          *     float64 and would lose exactness before the backend parsed it. Two spellings
@@ -130,11 +135,16 @@ export interface components {
             message: string;
         };
         /**
-         * @description The basic calculator's two failure codes (ADR 4). MALFORMED_INPUT is a
-         *     boundary failure → 400; DIVISION_BY_ZERO is a domain failure → 200.
+         * @description The calculator's failure codes (ADR 4); the set grows but never churns.
+         *     MALFORMED_INPUT is a boundary failure → 400. DIVISION_BY_ZERO and
+         *     UNREPRESENTABLE_RESULT are domain failures → 200: the input was well formed and
+         *     the arithmetic was attempted, so neither belongs in the 4xx rate.
+         *     UNREPRESENTABLE_RESULT covers both an exact result with no rational form
+         *     (`2^(1/2)`) and one too large to represent (ADR 14) — the caller can do nothing
+         *     different about either, and the message distinguishes them.
          * @enum {string}
          */
-        ErrorCode: "MALFORMED_INPUT" | "DIVISION_BY_ZERO";
+        ErrorCode: "MALFORMED_INPUT" | "DIVISION_BY_ZERO" | "UNREPRESENTABLE_RESULT";
     };
     responses: never;
     parameters: never;
@@ -159,8 +169,8 @@ export interface operations {
         responses: {
             /**
              * @description The request satisfied the contract. The body is the result-or-error
-             *     union: a success, or a domain failure (DIVISION_BY_ZERO) carried here
-             *     rather than as a 4xx.
+             *     union: a success, or a domain failure — DIVISION_BY_ZERO or
+             *     UNREPRESENTABLE_RESULT — carried here rather than as a 4xx.
              */
             200: {
                 headers: {

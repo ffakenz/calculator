@@ -5,7 +5,7 @@ import { applyOutcome, current, initial, reduce, type Session } from './session'
 import * as entry from './entry'
 import { some } from './option'
 import { parseRational, toExact } from './rational'
-import { DIGITS, isDigit, type Key, type Operator } from './key'
+import { DIGITS, EXPONENTS, isDigit, type Key, type Operator } from './key'
 import type { Outcome } from './outcome'
 import type { components } from '../api/schema'
 
@@ -51,11 +51,17 @@ const driven = (answers: readonly Outcome[]) => {
 const UNANSWERED: readonly Outcome[] = []
 
 const digits = fc.constantFrom(...DIGITS)
-const operators = fc.constantFrom<Operator[]>('add', 'subtract', 'multiply', 'divide')
+const operators = fc.constantFrom<Operator[]>('add', 'subtract', 'multiply', 'divide', 'power')
 
+/**
+ * The whole alphabet, every mode's keys together (ADR 13). The fold answers for all of
+ * them whatever mode is showing, so its laws are stated over the alphabet rather than
+ * over the subset one keypad happens to offer.
+ */
 const keys: fc.Arbitrary<Key> = fc.oneof(
   digits.map((digit) => ({ press: 'digit', digit }) as const),
   operators.map((operator) => ({ press: 'operator', operator }) as const),
+  fc.constantFrom(...EXPONENTS).map((exponent) => ({ press: 'raise', exponent }) as const),
   fc.constantFrom<Key[]>(
     { press: 'point' },
     { press: 'equals' },
@@ -109,7 +115,7 @@ const typed = (text: string): readonly Key[] =>
  * assembles each calculation and carries each answer into the next, left to right. The
  * real arithmetic is the service's, and it is proven against the service — never here.
  */
-type Chainable = Exclude<Operator, 'divide'>
+type Chainable = Exclude<Operator, 'divide' | 'power'>
 
 const applyInt = (left: bigint, operator: Chainable, right: bigint): bigint => {
   switch (operator) {
@@ -123,7 +129,9 @@ const applyInt = (left: bigint, operator: Chainable, right: bigint): bigint => {
 }
 
 const chainAnswer = ({ operator, left, right }: Calculation): Outcome => {
-  if (operator === 'divide') throw new Error('the integer chain never divides')
+  if (operator === 'divide' || operator === 'power') {
+    throw new Error(`the integer chain never ${operator}s`)
+  }
   return { ok: true, result: `${applyInt(BigInt(left), operator, BigInt(right))}` }
 }
 

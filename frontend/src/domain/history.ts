@@ -40,12 +40,15 @@ export const afterKey = (history: History, before: Session, after: Session): His
 
 /**
  * Only what the user composed reaches the tape. The percent and sign-flip calls the
- * calculator issues on their behalf are `substitute`, and stay off it.
+ * calculator issues on their behalf are `substitute`, and stay off it. A one-key power
+ * is `transform` — the user asked for that calculation, so it belongs on the tape even
+ * though it replaces the display the same way (ADR 13).
  */
 export const afterOutcome = (history: History, awaiting: Awaiting, outcome: Outcome): History => {
   switch (awaiting.then) {
     case 'hold':
     case 'settle':
+    case 'transform':
       return record(
         history,
         outcome.ok
