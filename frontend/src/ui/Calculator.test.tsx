@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import fc from 'fast-check'
 
@@ -51,8 +51,9 @@ const PAIRED_EXTENDED: readonly (readonly [label: string, stroke: string])[] = [
 
 const calculator = (port: Port = answering('42')) => {
   const user = userEvent.setup()
-  render(<Calculator calculate={port} decimals={12} />)
+  const { unmount } = render(<Calculator calculate={port} decimals={12} />)
   return {
+    unmount,
     press: async (...labels: readonly string[]) => {
       for (const label of labels) await user.click(screen.getByRole('button', { name: label }))
     },
@@ -75,9 +76,13 @@ const extended = async (pad: ReturnType<typeof calculator>) => {
 
 /**
  * One calculator, driven to a standstill, so two ways of driving it can be compared.
- * The unmount is in a `finally` because a run that fails must still take its calculator
- * with it: left mounted, the next test renders a second one beside it and inherits
- * whatever the first was holding, which turns one failure into a cascade of unrelated ones.
+ *
+ * It unmounts *its own* tree rather than calling Testing Library's `cleanup`, which
+ * unmounts everything currently rendered — including a calculator belonging to whatever
+ * test is running now. That distinction only shows up when something goes wrong: a run
+ * that times out is abandoned but not cancelled, and the teardown it reaches later would
+ * pull the DOM out from under an unrelated test. The `finally` is the other half of the
+ * same guarantee, so a failing run still takes its own calculator with it.
  */
 const drive = async (run: (pad: ReturnType<typeof calculator>) => Promise<void>) => {
   const pad = calculator()
@@ -85,7 +90,7 @@ const drive = async (run: (pad: ReturnType<typeof calculator>) => Promise<void>)
     await run(pad)
     return pad.display()
   } finally {
-    cleanup()
+    pad.unmount()
   }
 }
 
